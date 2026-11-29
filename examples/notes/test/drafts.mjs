@@ -102,7 +102,7 @@ export function runDraftScenarios() {
     // then the later edit arrives first and the test waits too long.
     await a.page.waitForFunction(() => {
       const items = [...document.querySelectorAll("#outbox li")];
-      return items.length === 1 && items[0].dataset.state !== "sending";
+      return items.length === 1 && items[0].dataset.lastAttempt === "no_answer" && items[0].dataset.state !== "sending";
     });
     await a.page.reload();
     await a.page.waitForSelector("body[data-ready='true']");

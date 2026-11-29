@@ -174,7 +174,7 @@ async function render() {
     ...waiting.map(({ item, status }) =>
       el(
         "li",
-        { "data-status": status, "data-state": item.state, "data-reason": item.payload.reason },
+        { "data-status": status, "data-state": item.state, "data-last-attempt": item.lastAttempt ?? "", "data-reason": item.payload.reason },
         el("p", { class: "note-text" }, item.payload.payload.text),
         el("p", { class: "meta" }, `${item.payload.reason} · ${status === "stuck" ? "Stopped: the server did not take it." : "waiting to be sent"} · written ${when(item.writtenAt)}`),
         ...(status === "stuck"

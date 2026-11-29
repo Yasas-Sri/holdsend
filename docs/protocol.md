@@ -50,7 +50,7 @@ The server never promises that a message was read by anyone. It promises only th
 hs1:<hex SHA-256 of UTF-8 "<operation length>:<operation>|<canonical JSON>">
 ```
 
-Canonical JSON is the content with object keys sorted at every level and properties whose value is `undefined` left out, serialised with `JSON.stringify`. Two details matter for a server written in another language: the operation length counts UTF-16 code units (JavaScript's `string.length`, so `😀` counts 2), and keys are sorted by UTF-16 code unit, as JavaScript's default `sort()` does, not by code point. Operations should be plain ASCII names; an operation with a lone surrogate is turned into U+FFFD by the UTF-8 step, so two such names can share a fingerprint. Only plain JSON is accepted. Any future change to this format gets a new tag (`hs2:` and so on), and stores keep accepting the old tag for records written with it.
+Canonical JSON is the content with object keys sorted at every level and properties whose value is `undefined` left out, serialised with `JSON.stringify`. Two details matter for a server written in another language: the operation length counts UTF-16 code units (JavaScript's `string.length`, so `😀` counts 2), and keys are sorted by UTF-16 code unit, as JavaScript's default `sort()` does, not by code point, except that keys which are array indexes (canonical decimal integers from 0 to 2^32 - 2) come first in numeric order, because `JSON.stringify` writes them that way. Operations should be plain ASCII names; an operation with a lone surrogate is turned into U+FFFD by the UTF-8 step, so two such names can share a fingerprint. Only plain JSON is accepted. Any future change to this format gets a new tag (`hs2:` and so on), and stores keep accepting the old tag for records written with it.
 
 ## Response codes the client understands
 
@@ -74,6 +74,8 @@ The error code is read from a JSON body field `code`. Clients pass it to `classi
 - Use HTTPS, so a network that intercepts requests cannot answer in your server's name.
 
 React Native's `fetch` may follow redirects whatever `redirect` says, so there the last two points are what protect the item.
+
+A redirect that is part of your setup (http to https, another host, a trailing slash) used to deliver the item and now never does: each try throws, which counts as no answer, so the item waits until `giveUpAfterMs` (24 hours by default) and is then stuck as `"unreachable"`. Point `send()` at the final URL.
 
 ## Browsers
 
@@ -109,7 +111,7 @@ What a `Store` keeps on the device is a JSON array of `OutboxItem` objects (see 
 
 | Value | What happened | What the person can be told |
 | --- | --- | --- |
-| `"no_answer"` | No HTTP answer: the network failed, the attempt timed out, or a sender died in the middle (another sender took the item over). | It may already be on the server. The next try uses the same key, so the server answers with the original instead of creating a second copy. |
+| `"no_answer"` | No HTTP answer: the network failed, a redirect was refused, the attempt timed out, or a sender died in the middle (another sender took the item over). | It may already be on the server. The next try uses the same key, so the server answers with the original instead of creating a second copy. |
 | `"server_busy"` | The server answered "not now": 408, 429 or 5xx (also 401, 403 and 425, which may change by themselves, and 409 `in_progress` while the server is still working on this key). | It is retried automatically, with growing waits, up to `maxAttempts` answers (5 by default; 409 `in_progress` does not count). After that it is stuck (`attempts_exhausted`) with its key kept, until a person retries it. |
 | `"refused"` | The server refused the request: any other 4xx, or 409 `key_conflict` (the key holds different content). | Sending the same request again will not help. The item is stuck until a person retries or discards it. |
 
