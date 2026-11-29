@@ -15,8 +15,9 @@
  *   409 + code "in_progress"   an earlier attempt with this key is still running
  *   410 + code "gone"          created once with this key and deleted since
  *
- * The code is read from a JSON body field `code` (or `error.code`) by the
- * app's transport and passed to `classifyResponse`.
+ * The code is read from the JSON body field `code` by the app's transport
+ * and passed to `classifyResponse`. A 2xx counts as sent whoever sent it, so
+ * the transport must not follow redirects (see docs/protocol.md#redirects).
  */
 import type { AttemptOutcome, ItemError, OutboxItem } from "./types.js";
 import { formatWrittenAt } from "./time.js";

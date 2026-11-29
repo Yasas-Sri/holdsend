@@ -96,14 +96,26 @@ export function runDraftScenarios() {
     const block = (route) => (route.request().method() !== "GET" ? route.abort() : route.continue());
     await a.context.route("**/api/drafts**", block);
     await save(a.page, "unsent before reload");
+    // Reload only once the failed attempt has settled. A reload in the middle
+    // of a send leaves the item claimed by a sender that is gone, and the next
+    // page may take it over only after staleClaimMs (two minutes): safe, but
+    // then the later edit arrives first and the test waits too long.
+    await a.page.waitForFunction(() => {
+      const items = [...document.querySelectorAll("#outbox li")];
+      return items.length === 1 && items[0].dataset.state !== "sending";
+    });
     await a.page.reload();
     await a.page.waitForSelector("body[data-ready='true']");
     await save(a.page, "edit after reload");
     await a.context.unroute("**/api/drafts**", block);
     await a.page.evaluate(() => window.dispatchEvent(new Event("online")));
-    await waitUntil(async () => (await serverLog(user)).length === 2, "both edits on the server");
+    // The blocked sends put the first edit in backoff (up to 30 s after a few
+    // failures), and coming online does not skip it, so wait past that.
+    await waitUntil(async () => (await serverLog(user)).length === 2, "both edits on the server", 45_000);
     const log = await serverLog(user);
-    assert.equal(log[1].baseId, log[0].id, "the edit after the reload sits on the first");
+    const first = log.find((u) => u.payload.text === "unsent before reload");
+    const second = log.find((u) => u.payload.text === "edit after reload");
+    assert.equal(second.baseId, first.id, "the edit after the reload sits on the first");
     assert.equal(await conflictVisible(a.page), false);
     await a.context.close();
   });

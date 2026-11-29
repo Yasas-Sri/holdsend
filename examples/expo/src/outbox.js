@@ -46,6 +46,7 @@ async function sendNote(item, { headers, signal }) {
     method: "POST",
     headers: { "content-type": "application/json", ...headers, "x-demo-user": item.owner },
     body: JSON.stringify(item.payload),
+    redirect: "error", // a redirect is not the server's answer
     signal,
   });
   const body = await res.json().catch(() => ({}));

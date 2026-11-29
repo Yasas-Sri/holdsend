@@ -50,7 +50,7 @@ The server never promises that a message was read by anyone. It promises only th
 hs1:<hex SHA-256 of UTF-8 "<operation length>:<operation>|<canonical JSON>">
 ```
 
-Canonical JSON is the content with object keys sorted at every level and properties whose value is `undefined` left out, serialised with `JSON.stringify`. Only plain JSON is accepted. Any future change to this format gets a new tag (`hs2:` and so on), and stores keep accepting the old tag for records written with it.
+Canonical JSON is the content with object keys sorted at every level and properties whose value is `undefined` left out, serialised with `JSON.stringify`. Two details matter for a server written in another language: the operation length counts UTF-16 code units (JavaScript's `string.length`, so `😀` counts 2), and keys are sorted by UTF-16 code unit, as JavaScript's default `sort()` does, not by code point. Operations should be plain ASCII names; an operation with a lone surrogate is turned into U+FFFD by the UTF-8 step, so two such names can share a fingerprint. Only plain JSON is accepted. Any future change to this format gets a new tag (`hs2:` and so on), and stores keep accepting the old tag for records written with it.
 
 ## Response codes the client understands
 
@@ -64,6 +64,16 @@ Canonical JSON is the content with object keys sorted at every level and propert
 | Other `4xx` | Refused. Stuck; a person's retry keeps the key. |
 
 The error code is read from a JSON body field `code`. Clients pass it to `classifyResponse(status, code)`.
+
+### Redirects
+
+`classifyResponse` sees only the status, so a `2xx` counts as sent whoever sent it. `fetch` follows redirects by default: a request redirected to a sign-in page or a Wi-Fi login page ends in a `200` from that page, and the item would be removed though your server never saw it. So:
+
+- Send with `redirect: "error"`. A redirect then makes `fetch` throw, which is no answer: the item is tried again later with the same key.
+- Serve the outbox's endpoints without redirects. Answer an expired login with `401` (tried again later), never with a redirect to a sign-in page.
+- Use HTTPS, so a network that intercepts requests cannot answer in your server's name.
+
+React Native's `fetch` may follow redirects whatever `redirect` says, so there the last two points are what protect the item.
 
 ## Browsers
 
@@ -100,7 +110,7 @@ What a `Store` keeps on the device is a JSON array of `OutboxItem` objects (see 
 | Value | What happened | What the person can be told |
 | --- | --- | --- |
 | `"no_answer"` | No HTTP answer: the network failed, the attempt timed out, or a sender died in the middle (another sender took the item over). | It may already be on the server. The next try uses the same key, so the server answers with the original instead of creating a second copy. |
-| `"server_busy"` | The server answered "not now": 408, 429 or 5xx (also 401, 403 and 425, which may change by themselves, and 409 `in_progress` while the server is still working on this key). | It is retried automatically, with growing waits. |
+| `"server_busy"` | The server answered "not now": 408, 429 or 5xx (also 401, 403 and 425, which may change by themselves, and 409 `in_progress` while the server is still working on this key). | It is retried automatically, with growing waits, up to `maxAttempts` answers (5 by default; 409 `in_progress` does not count). After that it is stuck (`attempts_exhausted`) with its key kept, until a person retries it. |
 | `"refused"` | The server refused the request: any other 4xx, or 409 `key_conflict` (the key holds different content). | Sending the same request again will not help. The item is stuck until a person retries or discards it. |
 
 "No connection" is not a value: it is the device's state right now, not something about the item, so read it from the platform when you draw the screen. `lastAttempt` is cleared when the item is delivered and when a person retries or approves it.

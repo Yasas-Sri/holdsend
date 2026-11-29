@@ -30,6 +30,7 @@ const outbox = new Outbox({
       method: "POST",
       headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify(item.payload),
+      redirect: "error", // a redirect is not your server's answer
       signal, // an attempt abandoned after its timeout is really cancelled
     });
     const body = await res.json().catch(() => ({}));

@@ -11,6 +11,7 @@ export async function sendNote(item, { headers, signal }) {
     method: "POST",
     headers: { "content-type": "application/json", ...headers, "x-demo-user": item.owner },
     body: JSON.stringify(item.payload),
+    redirect: "error", // a redirect (say, to a sign-in page) is not the server's answer
     signal,
   });
   const body = await res.json().catch(() => ({}));
@@ -28,6 +29,7 @@ export async function sendEmergency(item, { headers, signal }) {
     method: "POST",
     headers: { "content-type": "application/json", ...headers, "x-demo-user": item.owner },
     body: JSON.stringify(item.payload),
+    redirect: "error", // a redirect (say, to a sign-in page) is not the server's answer
     signal,
   });
   const body = await res.json().catch(() => ({}));
@@ -44,6 +46,7 @@ export async function sendDraftUpdate(item, { headers, signal }) {
     method: "PUT",
     headers: { "content-type": "application/json", ...headers, "x-demo-user": item.owner },
     body: JSON.stringify(item.payload),
+    redirect: "error", // a redirect (say, to a sign-in page) is not the server's answer
     signal,
   });
   const body = await res.json().catch(() => ({}));

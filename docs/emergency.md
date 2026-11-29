@@ -29,6 +29,7 @@ const emergency = new EmergencyOutbox({
       method: "POST",
       headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify(item.payload),
+      redirect: "error",
       signal,
     });
     return classifyResponse(res.status);
