@@ -10,7 +10,7 @@ Items 1, 4 and 5 of decision 0013 are done (non-breaking, 2026-11-15).
 
 ## Choice
 
-1. **`DraftState` is smaller now, in 0.3.** `count`, `repeats` and `dangling` move under `log: DraftLogInfo`. The top of `DraftState` keeps what a screen acts on: `conflicted`, `heads`, `latest`, `unresolved`, `ids`. `readDraftState` on the server returns the same shape. Nothing else in the drafts API changes. (Amended by [decision 0025](0025-drafts-api-before-0.3.md): a review before the tag changed four more parts of the device helpers.)
+1. **`DraftState` is smaller now, in 0.3.** `count`, `repeats` and `dangling` move under `log: DraftLogInfo`. The top of `DraftState` keeps what a screen acts on: `conflicted`, `heads`, `latest`, `unresolved`, `ids`. `readDraftState` on the server returns the same shape. Nothing else in the drafts API changes. (Amended by [decision 0025](0025-drafts-api-before-0.3.md): a review before the tag changed more of the device helpers.)
 2. **Drafts join the 1.0 promise only if both of these hold at the freeze:**
    - no change to the drafts API (the `drafts` part of `api/core.api.txt` and the draft exports in `api/server.api.txt`) between 0.3.0 and the freeze, and
    - the final audit before 1.0 covers the drafts code and finds nothing that needs an API change.

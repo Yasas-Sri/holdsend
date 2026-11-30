@@ -49,10 +49,7 @@ async function refreshLog() {
   if (!isOnline()) return;
   const mySeq = ++refreshSeq;
   try {
-    const res = await fetch(`/api/drafts/${DRAFT_ID}`, {
-      headers: { "x-demo-user": owner },
-      cache: "no-store",
-    });
+    const res = await fetch(`/api/drafts/${DRAFT_ID}`, { headers: { "x-demo-user": owner }, cache: "no-store" });
     if (!res.ok) return;
     const updates = (await res.json()).updates;
     // An older answer that arrives last must not replace a newer one.
@@ -72,12 +69,7 @@ async function refreshLog() {
 /** This device's own updates that the server has not shown yet, oldest first. */
 async function pending() {
   const known = new Set(log.map((u) => u.id));
-  return (await outbox.list()).filter(
-    (e) =>
-      e.item.owner === owner &&
-      e.item.kind === "draft.update" &&
-      !known.has(e.item.key),
-  );
+  return (await outbox.list()).filter((e) => e.item.owner === owner && e.item.kind === "draft.update" && !known.has(e.item.key));
 }
 
 /**
@@ -88,7 +80,7 @@ async function pending() {
  * An entry that is in neither the outbox nor the log for 10 s is dropped
  * (discarded or lost), so it cannot block forever.
  */
-const unconfirmed = new Map(); // key -> { reason, baseRev, seenQueued }
+const unconfirmed = new Map(); // key -> { reason, baseRev, text, writtenAt, seenQueued }
 async function syncUnconfirmed() {
   const known = new Set(log.map((u) => u.id));
   const queued = new Set((await pending()).map((e) => e.item.key));
@@ -100,61 +92,50 @@ async function syncUnconfirmed() {
   }
 }
 /**
- * This device's latest own edit the log does not show, as `{ id, baseRev }`:
- * from the outbox (survives a reload), else added in this page. `baseRev` is
- * the revision that edit was written on, so the next edit falls back to it if
- * this one never reaches the server (discarded, or stuck).
+ * This device's newest own update the log does not show, from the outbox
+ * (survives a reload) or added in this page: `{ id, baseRev, text }`.
+ * `baseRev` is the revision it was written on, so an edit on top of it falls
+ * back to that revision if it never reaches the server.
  */
 async function ownLatest() {
-  const queued = await pending();
-  if (queued.length) {
-    const { item } = queued[queued.length - 1];
-    return { id: item.key, baseRev: item.payload.baseRev ?? null };
+  const own = [...unconfirmed].map(([id, i]) => ({ id, baseRev: i.baseRev, text: i.text, writtenAt: i.writtenAt }));
+  for (const { item } of await pending()) {
+    if (!unconfirmed.has(item.key)) own.push({ id: item.key, baseRev: item.payload.baseRev ?? null, text: item.payload.payload.text, writtenAt: item.writtenAt });
   }
-  const last = [...unconfirmed.entries()].pop();
-  return last ? { id: last[0], baseRev: last[1].baseRev ?? null } : undefined;
+  own.sort((a, b) => a.writtenAt - b.writtenAt);
+  return own.pop();
 }
 /** True while this device has an edit the log does not show, in the outbox or just sent. */
 async function hasUnsent() {
   await syncUnconfirmed();
   return unconfirmed.size > 0 || (await pending()).length > 0;
 }
-let shownHeadIds = []; // the heads on screen, for "Keep version n"
 let combinedFromIds = []; // the heads the combined box was filled from
-const settlingNow = () =>
-  [...unconfirmed.values()].some((i) => i.reason === "resolve");
+const settlingNow = () => [...unconfirmed.values()].some((i) => i.reason === "resolve");
 
 async function addUpdate({ reason, text, links }) {
   const writtenAt = Date.now();
   // The outbox key is the update id, so a retry is the same update.
-  const item = await outbox.add(
-    "draft.update",
-    { draftId: DRAFT_ID, ...links, reason, writtenAt, payload: { text } },
-    { owner, writtenAt },
-  );
-  unconfirmed.set(item.key, {
-    reason,
-    baseRev: links.baseRev ?? null,
-    seenQueued: Date.now(),
-  });
+  const item = await outbox.add("draft.update", { draftId: DRAFT_ID, ...links, reason, writtenAt, payload: { text } }, { owner, writtenAt });
+  unconfirmed.set(item.key, { reason, baseRev: links.baseRev ?? null, text, writtenAt, seenQueued: Date.now() });
+  return item;
 }
 
 async function act(fn) {
   try {
     notice((await fn()) ?? "");
   } catch (err) {
-    notice(
-      `That did not work: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    notice(`That did not work: ${err instanceof Error ? err.message : String(err)}`);
   }
   flusher.kick();
   await render();
-  document.body.dataset.saves = String(
-    Number(document.body.dataset.saves ?? 0) + 1,
-  );
+  document.body.dataset.saves = String(Number(document.body.dataset.saves ?? 0) + 1);
 }
 
 let composeTouched = false;
+// The update the draft box was filled from, so an edit sits on what the person
+// edited and never on a head that arrived while they typed.
+let textFrom = null;
 let combinedTouched = false;
 let lastCombinedFrom = "";
 
@@ -165,52 +146,40 @@ async function render() {
   const settling = settlingNow();
 
   // The draft box shows the newest text, unless the person has started typing.
-  const mine = waiting.length
-    ? waiting[waiting.length - 1].item.payload.payload.text
-    : undefined;
-  const shown = mine ?? state.latest?.payload?.text ?? "";
-  if (!composeTouched && document.activeElement !== $("text"))
-    $("text").value = shown;
+  const own = await ownLatest();
+  if (!composeTouched && document.activeElement !== $("text")) {
+    $("text").value = own ? own.text : (state.latest?.payload?.text ?? "");
+    textFrom = own ? { id: own.id, baseRev: own.baseRev } : state.latest ? { id: state.latest.id } : null;
+  }
 
   const conflicted = state.conflicted && !settling;
   $("conflict").hidden = !conflicted;
   $("compose").hidden = conflicted;
-  if (conflicted) shownHeadIds = state.heads.map((h) => h.id);
+  const onScreen = state.heads.map((h) => h.id); // what a "Keep" button below was drawn with
   if (conflicted) {
-    $("conflict-note").textContent =
-      `${state.heads.length} edits were made from the same earlier version, so both are kept. Choose one, or write a version that uses both. The others stay in the history.`;
+    $("conflict-note").textContent = `${state.heads.length} edits were made from the same earlier version, so both are kept. Choose one, or write a version that uses both. The others stay in the history.`;
     $("heads").replaceChildren(
       ...state.unresolved.map((head, n) =>
         el(
           "li",
           { "data-head": head.id },
-          el(
-            "p",
-            { class: "meta" },
-            `Version ${n + 1} · written ${when(head.writtenAt)} on the writer's clock · arrived as revision ${head.rev}`,
-          ),
+          el("p", { class: "meta" }, `Version ${n + 1} · written ${when(head.writtenAt)} on the writer's clock · arrived as revision ${head.rev}`),
           el("p", { class: "note-text" }, head.payload?.text ?? ""),
           el(
             "button",
-            {
-              type: "button",
-              "data-action": "keep",
-              onclick: () => act(() => keep(head.id)),
-            },
+            { type: "button", "data-action": "keep", onclick: () => act(() => keep(head.id, onScreen)) },
             `Keep version ${n + 1}`,
           ),
         ),
       ),
     );
-    const joined = state.unresolved
-      .map((h) => h.payload?.text ?? "")
-      .join("\n\n---\n\n");
+    const joined = state.unresolved.map((h) => h.payload?.text ?? "").join("\n\n---\n\n");
     // Refill only if the versions changed and the person has not typed.
     if (!combinedTouched && lastCombinedFrom !== joined) {
       $("combined").value = joined;
       lastCombinedFrom = joined;
       // What the combined text was made from: a head that arrives after this
-      // is not in it, so it must stay open even though it is drawn above.
+      // is drawn above but is not in the text, so it must stay open.
       combinedFromIds = state.unresolved.map((h) => h.id);
     }
   } else {
@@ -224,59 +193,25 @@ async function render() {
     ...waiting.map(({ item, status }) =>
       el(
         "li",
-        {
-          "data-status": status,
-          "data-state": item.state,
-          "data-last-attempt": item.lastAttempt ?? "",
-          "data-reason": item.payload.reason,
-        },
+        { "data-status": status, "data-state": item.state, "data-last-attempt": item.lastAttempt ?? "", "data-reason": item.payload.reason },
         el("p", { class: "note-text" }, item.payload.payload.text),
-        el(
-          "p",
-          { class: "meta" },
-          `${item.payload.reason} · ${status === "stuck" ? "Stopped: the server did not take it." : "waiting to be sent"} · written ${when(item.writtenAt)}`,
-        ),
+        el("p", { class: "meta" }, `${item.payload.reason} · ${status === "stuck" ? "Stopped: the server did not take it." : "waiting to be sent"} · written ${when(item.writtenAt)}`),
         ...(status === "stuck"
           ? [
-              el(
-                "button",
-                {
-                  type: "button",
-                  "data-action": "retry",
-                  onclick: () =>
-                    act(async () => void (await outbox.retry(item.key))),
-                },
-                "Try again",
-              ),
-              el(
-                "button",
-                {
-                  type: "button",
-                  "data-action": "discard",
-                  onclick: () =>
-                    act(async () => void (await outbox.discard(item.key))),
-                },
-                "Discard",
-              ),
+              el("button", { type: "button", "data-action": "retry", onclick: () => act(async () => void (await outbox.retry(item.key))) }, "Try again"),
+              el("button", { type: "button", "data-action": "discard", onclick: () => act(async () => void (await outbox.discard(item.key))) }, "Discard"),
             ]
           : []),
       ),
     ),
   );
-  $("history-note").textContent =
-    log.length === 0
-      ? "Nothing on the server yet."
-      : `${log.length} edit${log.length === 1 ? "" : "s"}, all kept.`;
+  $("history-note").textContent = log.length === 0 ? "Nothing on the server yet." : `${log.length} edit${log.length === 1 ? "" : "s"}, all kept.`;
   $("history").replaceChildren(
     ...log.map((u) =>
       el(
         "li",
         { "data-id": u.id, "data-reason": u.reason },
-        el(
-          "p",
-          { class: "meta" },
-          `Revision ${u.rev} · ${u.reason} · written ${when(u.writtenAt)}${u.resolves?.length ? ` · settles ${u.resolves.length} other${u.resolves.length === 1 ? "" : "s"}` : ""}`,
-        ),
+        el("p", { class: "meta" }, `Revision ${u.rev} · ${u.reason} · written ${when(u.writtenAt)}${u.resolves?.length ? ` · settles ${u.resolves.length} other${u.resolves.length === 1 ? "" : "s"}` : ""}`),
         el("p", { class: "note-text" }, u.payload?.text ?? ""),
       ),
     ),
@@ -284,18 +219,13 @@ async function render() {
   return state;
 }
 
-/** A person chose one version: base on it, close the others. */
-async function keep(headId) {
-  if (await hasUnsent())
-    return "Your own edits are not on the server yet. Settle this after they are.";
+/** A person chose one version: base on it, close the others they saw when they clicked. */
+async function keep(headId, seenIds) {
+  if (await hasUnsent()) return "Your own edits are not on the server yet. Settle this after they are.";
   const state = readDraft(log, DRAFT_ID);
   const head = state.heads.find((h) => h.id === headId);
   if (!head) return "That version is no longer open. Look again.";
-  await addUpdate({
-    reason: "resolve",
-    text: head.payload?.text ?? "",
-    links: resolveLinks(state, { chosenId: headId, seenIds: shownHeadIds }),
-  });
+  await addUpdate({ reason: "resolve", text: head.payload?.text ?? "", links: resolveLinks(state, { chosenId: headId, seenIds }) });
   return "Saved your choice. It is sent when the connection allows.";
 }
 
@@ -305,34 +235,28 @@ $("compose").addEventListener("submit", (event) => {
     const text = $("text").value;
     const state = readDraft(log, DRAFT_ID);
     await syncUnconfirmed();
-    // An edit sits on this device's own latest unsent edit, so two offline
-    // edits from one phone are one line, not a conflict with itself.
-    await addUpdate({
-      reason: "edit",
-      text,
-      links: editLinks(state, await ownLatest()),
-    });
+    // An edit sits on what the box was filled from: a head, or this device's
+    // own unsent edit, so two offline edits from one phone are one line.
+    const links = editLinks(state, { writtenOn: textFrom });
+    const item = await addUpdate({ reason: "edit", text, links });
+    textFrom = { id: item.key, baseRev: links.baseRev };
     composeTouched = false;
-    return isOnline()
-      ? ""
-      : "Saved on this device. It is sent when the connection returns.";
+    return isOnline() ? "" : "Saved on this device. It is sent when the connection returns.";
   });
 });
 
 $("combine").addEventListener("submit", (event) => {
   event.preventDefault();
   void act(async () => {
-    if (await hasUnsent())
-      return "Your own edits are not on the server yet. Settle this after they are.";
+    if (await hasUnsent()) return "Your own edits are not on the server yet. Settle this after they are.";
     const state = readDraft(log, DRAFT_ID);
     if (!state.conflicted) return "Nothing to settle any more.";
-    if (!state.heads.some((h) => combinedFromIds.includes(h.id)))
+    if (!state.heads.some((h) => combinedFromIds.includes(h.id))) {
+      combinedTouched = false; // refill from the versions open now
+      lastCombinedFrom = "";
       return "The versions changed since this text was made. Look again.";
-    await addUpdate({
-      reason: "resolve",
-      text: $("combined").value,
-      links: resolveLinks(state, { seenIds: combinedFromIds }),
-    });
+    }
+    await addUpdate({ reason: "resolve", text: $("combined").value, links: resolveLinks(state, { seenIds: combinedFromIds }) });
     combinedTouched = false;
     return "Saved. It is sent when the connection allows.";
   });
@@ -357,9 +281,7 @@ const flusher = startAutoFlush(outbox, {
 outbox.subscribe(() => void render());
 
 function renderConnection() {
-  $("connection").textContent = isOnline()
-    ? "Online"
-    : "Offline: edits are kept on this device.";
+  $("connection").textContent = isOnline() ? "Online" : "Offline: edits are kept on this device.";
   $("connection").dataset.online = String(isOnline());
 }
 window.addEventListener("online", () => {

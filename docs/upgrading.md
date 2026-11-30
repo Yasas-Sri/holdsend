@@ -22,11 +22,12 @@ What to change in your code when you move to a new release. Releases before 1.0 
   | --- | --- |
   | `resolveLinks(state, chosenId, seenIds)` | `resolveLinks(state, { chosenId, seenIds })`; `seenIds` is required |
   | `resolveLinks(state)` (closed every head) | `resolveLinks(state, { seenIds: idsThePersonSaw })` |
-  | `editLinks(state, { id, rev })` | `editLinks(state, { id, baseRev })`: the revision the unsent update was written on |
+  | `editLinks(state)` (sat on `state.latest`) | `editLinks(state, { writtenOn: theUpdateTheTextCameFrom })`, `null` for a new draft |
+  | `editLinks(state, { id, rev })` | `editLinks(state, { writtenOn: { id, baseRev } })`: the revision your unsent update was written on |
   | `state.ids.has(id)` (a `Set`) | `state.ids.includes(id)` (an array, so the state survives JSON) |
   | `readDraft(log)`, `ancestorsOf(log, head)` | `readDraft(log, draftId)`, `ancestorsOf(log, head, draftId)` |
 
-  Two behaviours changed with them. `resolveLinks` without `chosenId` sits on the newest open head the person saw, not on `state.latest` (a head that arrived after the screen was drawn was replaced as current). And for a version a person combined from several heads, pass the heads its text was made from, not every head drawn while they typed.
+  Three behaviours changed with them. `editLinks` sits on the update you name, never on `state.latest`: track what the edit box was filled from, or an edit typed while another device wrote will claim to contain that device's version. `resolveLinks` without `chosenId` sits on the newest open head the person saw, not on `state.latest` (a head that arrived after the screen was drawn was replaced as current). And for a version a person combined from several heads, pass the heads its text was made from, not every head drawn while they typed.
 
 ### Behaves differently (no code edit, but check)
 

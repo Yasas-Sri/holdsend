@@ -60,18 +60,11 @@ export interface DraftLogInfo {
   dangling: { id: string; ref: string }[];
 }
 
-type Index<T> = {
-  byId: Map<string, DraftUpdate<T>>;
-  byRev: Map<number, DraftUpdate<T>>;
-  repeats: number;
-};
+type Index<T> = { byId: Map<string, DraftUpdate<T>>; byRev: Map<number, DraftUpdate<T>>; repeats: number };
 
 /** Same-draft updates, ordered by revision then id (so input order never matters), repeats of an id dropped. */
 function index<T>(log: Iterable<DraftUpdate<T>>, draftId: string): Index<T> {
-  if (typeof draftId !== "string")
-    throw new TypeError(
-      "draftId is required: a log of several drafts would mix their revisions",
-    );
+  if (typeof draftId !== "string") throw new TypeError("draftId is required: a log of several drafts would mix their revisions");
   const all = [...log].filter((u) => u.draftId === draftId);
   all.sort((a, b) => a.rev - b.rev || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const byId = new Map<string, DraftUpdate<T>>();
@@ -89,16 +82,12 @@ function index<T>(log: Iterable<DraftUpdate<T>>, draftId: string): Index<T> {
 }
 
 /** The parents of an update that exist and arrived earlier, plus the references that do not qualify. */
-function parentsOf<T>(
-  u: DraftUpdate<T>,
-  ix: Index<T>,
-): { ok: DraftUpdate<T>[]; bad: string[] } {
+function parentsOf<T>(u: DraftUpdate<T>, ix: Index<T>): { ok: DraftUpdate<T>[]; bad: string[] } {
   const refs: [string, DraftUpdate<T> | undefined][] = [];
   const byId = u.baseId != null ? ix.byId.get(u.baseId) : undefined;
   if (u.baseId != null) refs.push([u.baseId, byId]);
   // A base id that names nothing usable falls back to the base revision, so a lost id is not a false second root.
-  if (u.baseRev != null && !(byId && byId.rev < u.rev))
-    refs.push([`rev ${u.baseRev}`, ix.byRev.get(u.baseRev)]);
+  if (u.baseRev != null && !(byId && byId.rev < u.rev)) refs.push([`rev ${u.baseRev}`, ix.byRev.get(u.baseRev)]);
   for (const id of u.resolves ?? []) refs.push([id, ix.byId.get(id)]);
   const ok: DraftUpdate<T>[] = [];
   const bad: string[] = [];
@@ -116,10 +105,7 @@ function parentsOf<T>(
  * the input does not matter. A repeated id keeps the one that arrived first.
  * Updates with the same revision are ordered by id.
  */
-export function readDraft<T = unknown>(
-  log: Iterable<DraftUpdate<T>>,
-  draftId: string,
-): DraftState<T> {
+export function readDraft<T = unknown>(log: Iterable<DraftUpdate<T>>, draftId: string): DraftState<T> {
   const ix = index(log, draftId);
   const hasChild = new Set<string>();
   const dangling: { id: string; ref: string }[] = [];
@@ -144,11 +130,7 @@ export function readDraft<T = unknown>(
  * Every update of draft `draftId` that leads to `head` through parents, itself
  * included, by the same rules as `readDraft`.
  */
-export function ancestorsOf<T = unknown>(
-  log: Iterable<DraftUpdate<T>>,
-  head: string,
-  draftId: string,
-): DraftUpdate<T>[] {
+export function ancestorsOf<T = unknown>(log: Iterable<DraftUpdate<T>>, head: string, draftId: string): DraftUpdate<T>[] {
   const ix = index(log, draftId);
   const seen = new Set<string>();
   const stack = [ix.byId.get(head)];
@@ -158,9 +140,7 @@ export function ancestorsOf<T = unknown>(
     seen.add(u.id);
     stack.push(...parentsOf(u, ix).ok);
   }
-  return [...seen]
-    .map((id) => ix.byId.get(id)!)
-    .sort((a, b) => a.rev - b.rev || (a.id < b.id ? -1 : 1));
+  return [...seen].map((id) => ix.byId.get(id)!).sort((a, b) => a.rev - b.rev || (a.id < b.id ? -1 : 1));
 }
 
 /** The fields a device sets on a new update. The app adds `id`, `draftId`, `reason`, `writtenAt` and `payload`. */
@@ -170,11 +150,15 @@ export interface DraftLinks {
   resolves?: string[];
 }
 
-/** This device's own latest update that the log may not show yet. Pass the unsent update itself: its `baseRev` is the revision it was written on. */
-export interface OwnUnsentUpdate {
-  id: string;
-  /** The revision the unsent update was written on (its own `baseRev`), used if the server never stores it. Not its own revision: it has none yet. */
-  baseRev?: number | null;
+/** What a new edit was written on. */
+export interface EditBase {
+  /**
+   * The update whose text the person edited: the head the screen was filled
+   * from, or this device's own update that the log may not show yet (an edit
+   * still in the outbox), so its offline edits stay one line. Pass the update
+   * itself. `null` for the first edit of a new draft.
+   */
+  writtenOn: { id: string; baseRev?: number | null } | null;
 }
 
 /** Which heads a person settled. */
@@ -190,23 +174,24 @@ export interface ResolveChoice {
 }
 
 /**
- * Links for a normal edit. `mine` is this device's own latest update that the
- * server may not have shown yet (an edit still waiting in the outbox); naming it
- * keeps a device's own offline edits one line instead of a false conflict. If
- * that update never reaches the log, the edit falls back to `mine.baseRev`, so
- * pass it; without it, the edit becomes a second root (a conflict a person
- * sees, never a lost edit). With no `mine`, the edit sits on the latest head
- * the device has seen. It does not close any other head: only `resolveLinks` does.
+ * Links for a normal edit: it sits on `writtenOn`, the update the person's text
+ * came from, never on a head the person did not load. If another device wrote
+ * on that update meanwhile, the result is a conflict a person sees, not a
+ * version that silently replaces theirs. When `writtenOn` is this device's own
+ * update and the log does not show it, the edit names it and falls back to its
+ * `baseRev` if the server never stores it (discarded, or refused); without a
+ * `baseRev` the edit then starts a second line, which shows as a conflict. It
+ * does not close any head: only `resolveLinks` does.
  */
-export function editLinks<T>(
-  state: DraftState<T>,
-  mine?: OwnUnsentUpdate,
-): DraftLinks {
-  // `mine` counts only while the log has not shown it yet; once it is there, the latest head is the truth.
-  if (mine && !state.ids.includes(mine.id))
-    return { baseId: mine.id, baseRev: mine.baseRev ?? null };
-  const l = state.latest;
-  return l ? { baseId: l.id, baseRev: l.rev } : { baseId: null, baseRev: null };
+export function editLinks<T>(state: DraftState<T>, base: EditBase): DraftLinks {
+  if (!base || base.writtenOn === undefined) throw new TypeError("editLinks: pass { writtenOn }, the update the text came from, or null for a new draft");
+  const on = base.writtenOn;
+  if (on === null) return { baseId: null, baseRev: null };
+  const head = state.heads.find((h) => h.id === on.id);
+  if (head) return { baseId: head.id, baseRev: head.rev };
+  // In the log but no longer a head: the id is enough (its own baseRev is not this edit's base).
+  // Not in the log: this device's own unsent update, whose baseRev is the fallback.
+  return { baseId: on.id, baseRev: state.ids.includes(on.id) ? null : (on.baseRev ?? null) };
 }
 
 /**
@@ -218,31 +203,13 @@ export function editLinks<T>(
  * or when none of `seenIds` is still open (look again). With no heads it
  * resolves nothing.
  */
-export function resolveLinks<T>(
-  state: DraftState<T>,
-  choice: ResolveChoice,
-): DraftLinks {
-  if (!choice || !Array.isArray(choice.seenIds))
-    throw new TypeError(
-      "resolveLinks: pass { seenIds }, the heads the person saw",
-    );
+export function resolveLinks<T>(state: DraftState<T>, choice: ResolveChoice): DraftLinks {
+  if (!choice || !Array.isArray(choice.seenIds)) throw new TypeError("resolveLinks: pass { seenIds }, the heads the person saw");
   if (!state.heads.length) return { baseId: null, baseRev: null, resolves: [] };
   const seen = new Set(choice.seenIds);
   const open = state.heads.filter((h) => seen.has(h.id));
-  const base =
-    choice.chosenId === undefined
-      ? open[open.length - 1]
-      : open.find((h) => h.id === choice.chosenId);
-  if (!base)
-    throw new Error(
-      choice.chosenId === undefined
-        ? "resolveLinks: none of the heads the person saw is still open"
-        : `resolveLinks: ${choice.chosenId} is not an open head the person saw`,
-    );
+  const base = choice.chosenId === undefined ? open[open.length - 1] : open.find((h) => h.id === choice.chosenId);
+  if (!base) throw new Error(choice.chosenId === undefined ? "resolveLinks: none of the heads the person saw is still open" : `resolveLinks: ${choice.chosenId} is not an open head the person saw`);
   // Only heads the person saw are closed; one that arrived since stays open for the next look.
-  return {
-    baseId: base.id,
-    baseRev: base.rev,
-    resolves: open.filter((h) => h.id !== base.id).map((h) => h.id),
-  };
+  return { baseId: base.id, baseRev: base.rev, resolves: open.filter((h) => h.id !== base.id).map((h) => h.id) };
 }

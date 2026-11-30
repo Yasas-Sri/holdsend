@@ -44,15 +44,16 @@ For Postgres, run `postgresDraftSchema()` once and use `new PostgresDraftLog({ d
 import { readDraft, editLinks, resolveLinks } from "@holdsend/core/drafts";
 
 const state = readDraft(logFromServer, "d1"); // the draft id is required
-// A normal edit. Pass this device's own latest unsent update as `mine`: { id, baseRev }.
-const links = editLinks(state, lastOwnUpdate); // ignored once the log shows it
+// A normal edit: name the update the person's text came from (the head the box
+// was filled from, or this device's own unsent update), or null for a new draft.
+const links = editLinks(state, { writtenOn: textFrom }); // textFrom: { id, baseRev? } | null
 // A person kept one version: base on it, close the others they saw.
 const keep = resolveLinks(state, { chosenId, seenIds: idsOnScreen }); // { baseId, baseRev, resolves }
 // A person wrote a version using several: pass the heads the text was made from.
 const both = resolveLinks(state, { seenIds: idsTheTextWasMadeFrom });
 ```
 
-`editLinks` never closes a head. Give `mine` its `baseRev` (the revision your unsent update was written on): if that update never reaches the server, because a person discarded it or the server refused it, the next edit falls back to that revision. Without it, the next edit starts a second line, which shows as a conflict.
+`editLinks` never closes a head, and never builds on a head the person did not load. Keep track of what the edit box was filled from and pass that: if another device wrote on it meanwhile, the new edit and theirs show as a conflict, instead of yours silently replacing theirs as the current version. After a save, the box holds your own update: pass it next, with its `baseRev` (the revision it was written on). If it never reaches the server, because a person discarded it or the server refused it, the next edit falls back to that revision; without `baseRev` it starts a second line, which shows as a conflict. The notes example keeps this in `textFrom`.
 
 `resolveLinks` closes heads, so call it only after a person has seen the heads side by side. `seenIds` is required: only those heads are closed, and a head that arrived meanwhile stays open for the next look. For a combined version, pass the heads its text was made from, not every head drawn since; a head drawn while the person typed is not in their text. Without `chosenId` the update sits on the newest open head in `seenIds`. It throws when `chosenId` is not an open head in `seenIds`, or when none of `seenIds` is still open (show the heads again).
 

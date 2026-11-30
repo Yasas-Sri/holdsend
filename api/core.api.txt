@@ -368,10 +368,12 @@ interface DraftUpdate<T = unknown> {
     payload?: T;
 }
 
-// OwnUnsentUpdate
-interface OwnUnsentUpdate {
-    id: string;
-    baseRev?: number | null;
+// EditBase
+interface EditBase {
+    writtenOn: {
+        id: string;
+        baseRev?: number | null;
+    } | null;
 }
 
 // ResolveChoice
@@ -384,7 +386,7 @@ interface ResolveChoice {
 function ancestorsOf<T = unknown>(log: Iterable<DraftUpdate<T>>, head: string, draftId: string): DraftUpdate<T>[];
 
 // editLinks
-function editLinks<T>(state: DraftState<T>, mine?: OwnUnsentUpdate): DraftLinks;
+function editLinks<T>(state: DraftState<T>, base: EditBase): DraftLinks;
 
 // readDraft
 function readDraft<T = unknown>(log: Iterable<DraftUpdate<T>>, draftId: string): DraftState<T>;

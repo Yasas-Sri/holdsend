@@ -122,7 +122,7 @@ for (const [name, store] of stores) {
   assert.deepEqual(state.unresolved.map((u) => u.payload).sort(), ["laptop", "phone"], "drafts: both edits kept, once each");
   const again = readDraft(await log.list("smoke-person", "d1"), "d1");
   assert.equal(again.heads.length, 2, "drafts: readDraft on the device agrees");
-  assert.equal(editLinks(again).resolves, undefined, "drafts: editLinks never closes a head");
+  assert.equal(editLinks(again, { writtenOn: again.latest }).resolves, undefined, "drafts: editLinks never closes a head");
   console.log("smoke: drafts (core and server) ok");
 }
 
