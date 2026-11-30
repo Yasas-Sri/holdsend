@@ -78,6 +78,7 @@ export const PAGES = [
       ["0022 Checks for the server store contract", "docs/decisions/0022-server-store-contract-checks.md"],
       ["0023 Checks for the draft log contract", "docs/decisions/0023-draft-log-contract-checks.md"],
       ["0024 A redirect is not the server's answer", "docs/decisions/0024-redirects-are-not-an-answer.md"],
+      ["0025 The drafts API is settled before 0.3.0", "docs/decisions/0025-drafts-api-before-0.3.md"],
     ],
   ],
   [

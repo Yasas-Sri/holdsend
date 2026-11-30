@@ -351,7 +351,7 @@ interface DraftState<T = unknown> {
     heads: DraftUpdate<T>[];
     latest: DraftUpdate<T> | null;
     unresolved: DraftUpdate<T>[];
-    ids: ReadonlySet<string>;
+    ids: string[];
     log: DraftLogInfo;
 }
 
@@ -368,17 +368,26 @@ interface DraftUpdate<T = unknown> {
     payload?: T;
 }
 
+// OwnUnsentUpdate
+interface OwnUnsentUpdate {
+    id: string;
+    baseRev?: number | null;
+}
+
+// ResolveChoice
+interface ResolveChoice {
+    chosenId?: string;
+    seenIds: readonly string[];
+}
+
 // ancestorsOf
-function ancestorsOf<T = unknown>(log: Iterable<DraftUpdate<T>>, head: string, draftId?: string): DraftUpdate<T>[];
+function ancestorsOf<T = unknown>(log: Iterable<DraftUpdate<T>>, head: string, draftId: string): DraftUpdate<T>[];
 
 // editLinks
-function editLinks<T>(state: DraftState<T>, mine?: {
-    id: string;
-    rev?: number | null;
-}): DraftLinks;
+function editLinks<T>(state: DraftState<T>, mine?: OwnUnsentUpdate): DraftLinks;
 
 // readDraft
-function readDraft<T = unknown>(log: Iterable<DraftUpdate<T>>, draftId?: string): DraftState<T>;
+function readDraft<T = unknown>(log: Iterable<DraftUpdate<T>>, draftId: string): DraftState<T>;
 
 // resolveLinks
-function resolveLinks<T>(state: DraftState<T>, chosenId?: string, seenIds?: readonly string[]): DraftLinks;
+function resolveLinks<T>(state: DraftState<T>, choice: ResolveChoice): DraftLinks;

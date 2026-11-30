@@ -44,8 +44,8 @@ export interface DraftState<T = unknown> {
   latest: DraftUpdate<T> | null;
   /** The heads to show side by side: all of them when conflicted, none otherwise. */
   unresolved: DraftUpdate<T>[];
-  /** The ids of every update read. */
-  ids: ReadonlySet<string>;
+  /** The ids of every update read, lowest revision first. A plain array, so the state survives JSON (a server can send it as is). */
+  ids: string[];
   /** Diagnostics about the log, for logs and tests rather than screens. */
   log: DraftLogInfo;
 }
@@ -60,11 +60,19 @@ export interface DraftLogInfo {
   dangling: { id: string; ref: string }[];
 }
 
-type Index<T> = { byId: Map<string, DraftUpdate<T>>; byRev: Map<number, DraftUpdate<T>>; repeats: number };
+type Index<T> = {
+  byId: Map<string, DraftUpdate<T>>;
+  byRev: Map<number, DraftUpdate<T>>;
+  repeats: number;
+};
 
 /** Same-draft updates, ordered by revision then id (so input order never matters), repeats of an id dropped. */
-function index<T>(log: Iterable<DraftUpdate<T>>, draftId?: string): Index<T> {
-  const all = [...log].filter((u) => draftId === undefined || u.draftId === draftId);
+function index<T>(log: Iterable<DraftUpdate<T>>, draftId: string): Index<T> {
+  if (typeof draftId !== "string")
+    throw new TypeError(
+      "draftId is required: a log of several drafts would mix their revisions",
+    );
+  const all = [...log].filter((u) => u.draftId === draftId);
   all.sort((a, b) => a.rev - b.rev || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const byId = new Map<string, DraftUpdate<T>>();
   const byRev = new Map<number, DraftUpdate<T>>();
@@ -81,12 +89,16 @@ function index<T>(log: Iterable<DraftUpdate<T>>, draftId?: string): Index<T> {
 }
 
 /** The parents of an update that exist and arrived earlier, plus the references that do not qualify. */
-function parentsOf<T>(u: DraftUpdate<T>, ix: Index<T>): { ok: DraftUpdate<T>[]; bad: string[] } {
+function parentsOf<T>(
+  u: DraftUpdate<T>,
+  ix: Index<T>,
+): { ok: DraftUpdate<T>[]; bad: string[] } {
   const refs: [string, DraftUpdate<T> | undefined][] = [];
   const byId = u.baseId != null ? ix.byId.get(u.baseId) : undefined;
   if (u.baseId != null) refs.push([u.baseId, byId]);
   // A base id that names nothing usable falls back to the base revision, so a lost id is not a false second root.
-  if (u.baseRev != null && !(byId && byId.rev < u.rev)) refs.push([`rev ${u.baseRev}`, ix.byRev.get(u.baseRev)]);
+  if (u.baseRev != null && !(byId && byId.rev < u.rev))
+    refs.push([`rev ${u.baseRev}`, ix.byRev.get(u.baseRev)]);
   for (const id of u.resolves ?? []) refs.push([id, ix.byId.get(id)]);
   const ok: DraftUpdate<T>[] = [];
   const bad: string[] = [];
@@ -99,11 +111,15 @@ function parentsOf<T>(u: DraftUpdate<T>, ix: Index<T>): { ok: DraftUpdate<T>[]; 
 }
 
 /**
- * Reads a draft's log. Updates for other drafts are ignored when `draftId` is
- * given. Order of the input does not matter. A repeated id keeps the one that
- * arrived first. Updates with the same revision are ordered by id.
+ * Reads one draft's log. Updates for other drafts are ignored (`draftId` is
+ * required, so a `baseRev` never matches another draft's revision). Order of
+ * the input does not matter. A repeated id keeps the one that arrived first.
+ * Updates with the same revision are ordered by id.
  */
-export function readDraft<T = unknown>(log: Iterable<DraftUpdate<T>>, draftId?: string): DraftState<T> {
+export function readDraft<T = unknown>(
+  log: Iterable<DraftUpdate<T>>,
+  draftId: string,
+): DraftState<T> {
   const ix = index(log, draftId);
   const hasChild = new Set<string>();
   const dangling: { id: string; ref: string }[] = [];
@@ -119,16 +135,20 @@ export function readDraft<T = unknown>(log: Iterable<DraftUpdate<T>>, draftId?: 
     heads,
     latest: heads.length ? heads[heads.length - 1]! : null,
     unresolved: conflicted ? heads : [],
-    ids: new Set(ix.byId.keys()),
+    ids: [...ix.byId.keys()],
     log: { count: ix.byId.size, repeats: ix.repeats, dangling },
   };
 }
 
 /**
- * Every update that leads to `head` through parents, itself included, by the
- * same rules as `readDraft`. Pass `draftId` when the log holds several drafts.
+ * Every update of draft `draftId` that leads to `head` through parents, itself
+ * included, by the same rules as `readDraft`.
  */
-export function ancestorsOf<T = unknown>(log: Iterable<DraftUpdate<T>>, head: string, draftId?: string): DraftUpdate<T>[] {
+export function ancestorsOf<T = unknown>(
+  log: Iterable<DraftUpdate<T>>,
+  head: string,
+  draftId: string,
+): DraftUpdate<T>[] {
   const ix = index(log, draftId);
   const seen = new Set<string>();
   const stack = [ix.byId.get(head)];
@@ -138,7 +158,9 @@ export function ancestorsOf<T = unknown>(log: Iterable<DraftUpdate<T>>, head: st
     seen.add(u.id);
     stack.push(...parentsOf(u, ix).ok);
   }
-  return [...seen].map((id) => ix.byId.get(id)!).sort((a, b) => a.rev - b.rev || (a.id < b.id ? -1 : 1));
+  return [...seen]
+    .map((id) => ix.byId.get(id)!)
+    .sort((a, b) => a.rev - b.rev || (a.id < b.id ? -1 : 1));
 }
 
 /** The fields a device sets on a new update. The app adds `id`, `draftId`, `reason`, `writtenAt` and `payload`. */
@@ -148,33 +170,79 @@ export interface DraftLinks {
   resolves?: string[];
 }
 
+/** This device's own latest update that the log may not show yet. Pass the unsent update itself: its `baseRev` is the revision it was written on. */
+export interface OwnUnsentUpdate {
+  id: string;
+  /** The revision the unsent update was written on (its own `baseRev`), used if the server never stores it. Not its own revision: it has none yet. */
+  baseRev?: number | null;
+}
+
+/** Which heads a person settled. */
+export interface ResolveChoice {
+  /** The head the person kept or wrote on. Default: the newest head in `seenIds`. */
+  chosenId?: string;
+  /**
+   * The heads the person saw side by side when they chose (for a combined
+   * version: the heads its text was made from). Only these are closed; a head
+   * that arrived since stays open for the next look.
+   */
+  seenIds: readonly string[];
+}
+
 /**
  * Links for a normal edit. `mine` is this device's own latest update that the
  * server may not have shown yet (an edit still waiting in the outbox); naming it
- * keeps a device's own offline edits one line instead of a false conflict. With
- * none, the edit sits on the latest head the device has seen. It does not close
- * any other head: only `resolveLinks` does.
+ * keeps a device's own offline edits one line instead of a false conflict. If
+ * that update never reaches the log, the edit falls back to `mine.baseRev`, so
+ * pass it; without it, the edit becomes a second root (a conflict a person
+ * sees, never a lost edit). With no `mine`, the edit sits on the latest head
+ * the device has seen. It does not close any other head: only `resolveLinks` does.
  */
-export function editLinks<T>(state: DraftState<T>, mine?: { id: string; rev?: number | null }): DraftLinks {
+export function editLinks<T>(
+  state: DraftState<T>,
+  mine?: OwnUnsentUpdate,
+): DraftLinks {
   // `mine` counts only while the log has not shown it yet; once it is there, the latest head is the truth.
-  if (mine && !state.ids.has(mine.id)) return { baseId: mine.id, baseRev: mine.rev ?? null };
+  if (mine && !state.ids.includes(mine.id))
+    return { baseId: mine.id, baseRev: mine.baseRev ?? null };
   const l = state.latest;
   return l ? { baseId: l.id, baseRev: l.rev } : { baseId: null, baseRev: null };
 }
 
 /**
  * Links for an update a person writes to settle a conflict: it sits on the
- * chosen head (default: the latest) and resolves every other open head. Call
- * it only after a person has seen the heads side by side and chosen or
- * combined them. Pass `seenIds` (the heads on screen) so a head that arrived
- * meanwhile is not closed unseen. An id that is not an open head throws. With
- * no heads it resolves nothing.
+ * chosen head and resolves every other open head the person saw. Call it only
+ * after a person has seen the heads side by side and chosen or combined them.
+ * Without `chosenId` it sits on the newest open head in `seenIds`, never on a
+ * head nobody saw. Throws when `chosenId` is not an open head the person saw,
+ * or when none of `seenIds` is still open (look again). With no heads it
+ * resolves nothing.
  */
-export function resolveLinks<T>(state: DraftState<T>, chosenId?: string, seenIds?: readonly string[]): DraftLinks {
+export function resolveLinks<T>(
+  state: DraftState<T>,
+  choice: ResolveChoice,
+): DraftLinks {
+  if (!choice || !Array.isArray(choice.seenIds))
+    throw new TypeError(
+      "resolveLinks: pass { seenIds }, the heads the person saw",
+    );
   if (!state.heads.length) return { baseId: null, baseRev: null, resolves: [] };
-  const base = chosenId === undefined ? state.latest! : state.heads.find((h) => h.id === chosenId);
-  if (!base) throw new Error(`resolveLinks: ${chosenId} is not an open head`);
+  const seen = new Set(choice.seenIds);
+  const open = state.heads.filter((h) => seen.has(h.id));
+  const base =
+    choice.chosenId === undefined
+      ? open[open.length - 1]
+      : open.find((h) => h.id === choice.chosenId);
+  if (!base)
+    throw new Error(
+      choice.chosenId === undefined
+        ? "resolveLinks: none of the heads the person saw is still open"
+        : `resolveLinks: ${choice.chosenId} is not an open head the person saw`,
+    );
   // Only heads the person saw are closed; one that arrived since stays open for the next look.
-  const seen = seenIds ? new Set(seenIds) : null;
-  return { baseId: base.id, baseRev: base.rev, resolves: state.heads.filter((h) => h.id !== base.id && (!seen || seen.has(h.id))).map((h) => h.id) };
+  return {
+    baseId: base.id,
+    baseRev: base.rev,
+    resolves: open.filter((h) => h.id !== base.id).map((h) => h.id),
+  };
 }

@@ -16,7 +16,7 @@ ESM only. Load it with `import` on Node 20 or later, in browsers and in React Na
 - `MemoryStore`: an in-memory store for tests. Platform packages provide durable stores.
 - `statusOf` and `needsConfirmation`, for showing items. The rest of the state machine is internal, so it can change without breaking anyone.
 - New in 0.2: `@holdsend/core/emergency`, for short emergency messages (the first goes by itself, later ones wait for the person, repeated taps are one message, SMS hand-off). See [emergency messages](https://github.com/zyakuhq/holdsend/blob/main/docs/emergency.md).
-- Early (since 0.2, finished for 0.3; the API may still change): `@holdsend/core/drafts`, for one draft edited on two devices. `readDraft` reads the server's update log and lists the open heads (two or more mean a conflict a person settles); `editLinks` and `resolveLinks` build the link fields of a new update. It never merges text and never picks a winner. See [one draft on two devices](https://github.com/zyakuhq/holdsend/blob/main/docs/drafts.md).
+- Early in 0.2, settled for 0.3 (decision 0025): `@holdsend/core/drafts`, for one draft edited on two devices. `readDraft` reads the server's update log and lists the open heads (two or more mean a conflict a person settles); `editLinks` and `resolveLinks` build the link fields of a new update. It never merges text and never picks a winner. See [one draft on two devices](https://github.com/zyakuhq/holdsend/blob/main/docs/drafts.md).
 - The wire protocol: `requestHeaders`, `classifyResponse`, `classifyThrown`.
 - Written-time rules shared with servers: `acceptWrittenAt`, `wasWrittenOffline`.
 

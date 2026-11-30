@@ -92,7 +92,7 @@ Both pass the same contract checks. To write a store for another database, copy 
 
 ## One draft on two devices (early)
 
-Early (since 0.2, finished for 0.3): the API may still change. `acceptDraftUpdate` stores every update of a draft with a revision number from the server, never refuses one for being stale, and commits it together with its idempotency record. `readDraftState` lists the open heads. `MemoryDraftLog` and `PostgresDraftLog` (with `postgresDraftSchema()`) keep the log; both pass the same contract checks, and a log for another database can be run through them by copying [test/draft-log-contract.ts](https://github.com/zyakuhq/holdsend/blob/main/test/draft-log-contract.ts). See [one draft on two devices](https://github.com/zyakuhq/holdsend/blob/main/docs/drafts.md).
+Early in 0.2, settled for 0.3 (decision 0025). `acceptDraftUpdate` stores every update of a draft with a revision number from the server, never refuses one for being stale, and commits it together with its idempotency record. `readDraftState` lists the open heads. `MemoryDraftLog` and `PostgresDraftLog` (with `postgresDraftSchema()`) keep the log; both pass the same contract checks, and a log for another database can be run through them by copying [test/draft-log-contract.ts](https://github.com/zyakuhq/holdsend/blob/main/test/draft-log-contract.ts). See [one draft on two devices](https://github.com/zyakuhq/holdsend/blob/main/docs/drafts.md).
 
 ## Licence
 
