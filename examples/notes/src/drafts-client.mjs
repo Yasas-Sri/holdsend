@@ -199,7 +199,10 @@ async function render() {
         ...(status === "stuck"
           ? [
               el("button", { type: "button", "data-action": "retry", onclick: () => act(async () => void (await outbox.retry(item.key))) }, "Try again"),
-              el("button", { type: "button", "data-action": "discard", onclick: () => act(async () => void (await outbox.discard(item.key))) }, "Discard"),
+              el("button", { type: "button", "data-action": "discard", onclick: () => act(async () => {
+                  await outbox.discard(item.key);
+                  unconfirmed.delete(item.key); // no longer this device's latest edit
+                }) }, "Discard"),
             ]
           : []),
       ),
@@ -232,14 +235,18 @@ async function keep(headId, seenIds) {
 $("compose").addEventListener("submit", (event) => {
   event.preventDefault();
   void act(async () => {
+    // Read the text and what it was filled from together, before any await:
+    // a render during an await may refill both.
     const text = $("text").value;
+    const from = textFrom;
     const state = readDraft(log, DRAFT_ID);
-    await syncUnconfirmed();
     // An edit sits on what the box was filled from: a head, or this device's
     // own unsent edit, so two offline edits from one phone are one line.
-    const links = editLinks(state, { writtenOn: textFrom });
+    const links = editLinks(state, { writtenOn: from });
     const item = await addUpdate({ reason: "edit", text, links });
-    textFrom = { id: item.key, baseRev: links.baseRev };
+    // If this edit never reaches the server, the next one falls back to the revision it was written on.
+    const baseRev = links.baseRev ?? (links.baseId ? (log.find((u) => u.id === links.baseId)?.rev ?? null) : null);
+    textFrom = { id: item.key, baseRev };
     composeTouched = false;
     return isOnline() ? "" : "Saved on this device. It is sent when the connection returns.";
   });
@@ -248,15 +255,22 @@ $("compose").addEventListener("submit", (event) => {
 $("combine").addEventListener("submit", (event) => {
   event.preventDefault();
   void act(async () => {
+    // Read the text and the heads it was made from together, before any await.
+    const text = $("combined").value;
+    const madeFrom = combinedFromIds;
     if (await hasUnsent()) return "Your own edits are not on the server yet. Settle this after they are.";
     const state = readDraft(log, DRAFT_ID);
     if (!state.conflicted) return "Nothing to settle any more.";
-    if (!state.heads.some((h) => combinedFromIds.includes(h.id))) {
-      combinedTouched = false; // refill from the versions open now
-      lastCombinedFrom = "";
-      return "The versions changed since this text was made. Look again.";
+    if (!state.heads.some((h) => madeFrom.includes(h.id))) {
+      // Keep what the person typed and add the versions open now, so the text
+      // is made from them too, and let the person look again before saving.
+      $("combined").value = [text, ...state.unresolved.map((h) => h.payload?.text ?? "")].join("\n\n---\n\n");
+      combinedFromIds = state.unresolved.map((h) => h.id);
+      lastCombinedFrom = state.unresolved.map((h) => h.payload?.text ?? "").join("\n\n---\n\n");
+      combinedTouched = true;
+      return "The versions changed since this text was made. The open ones are added below your text: look again, then save.";
     }
-    await addUpdate({ reason: "resolve", text: $("combined").value, links: resolveLinks(state, { seenIds: combinedFromIds }) });
+    await addUpdate({ reason: "resolve", text, links: resolveLinks(state, { seenIds: madeFrom }) });
     combinedTouched = false;
     return "Saved. It is sent when the connection allows.";
   });
