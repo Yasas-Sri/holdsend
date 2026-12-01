@@ -16,15 +16,15 @@ The final audit brief names clocks as a place to look hardest: a device clock ah
 The same rule in all four: a stamp later than `now` by more than the time it may legitimately run ahead was made by a clock that was ahead, so it is not trusted.
 
 - `settle` restarts `noAnswerSince` at `now` when it is later than `now`.
-- `EmergencyOutbox.write` treats a queued message of the same words whose written time is later than `now + staleClaimMs` as the same tap. Its real age is unknown, and it is already waiting for a person, so the new tap joins it and the result says `duplicate` and `held`.
-- Both server stores treat a claim as stale when `|now - claimedAt| > staleClaimMs`, in `claim` and in `purgeExpired`. Taking over a claim early is safe because completion checks the claim token in the same transaction as the app's write (decision 0004): the first request, if it is still alive, gets `ClaimLostError` and its write rolls back.
-- `SenderLock` ignores a lease that ends more than `leaseMs` from now.
+- `EmergencyOutbox.write` treats a queued message of the same words whose written time is later than `now + staleClaimMs` as the same tap. Its real age is unknown, and it is already waiting for a person, so the new tap joins it and the result says `duplicate`, and `held` unless that message was already approved or is being sent.
+- Both server stores' `purgeExpired` removes a claim more than `staleClaimMs` away from now in either direction, so the hourly purge production.md asks for clears a claim stamped ahead. `claim` still takes over only a claim older than `staleClaimMs`. The first version of this fix made `claim` look both ways too; a second review showed that two app servers whose clocks differ by more than `staleClaimMs` then take one claim from each other in a loop (28 rolled-back `create` runs in its test, one commit). So a dead claim stamped ahead blocks its key until the next purge, not until real time catches up.
+- `SenderLock` writes its `leaseMs` into the lease record and ignores a lease that ends further from now than its own length. The first version compared with the reader's `leaseMs`, which the second review showed ignores a live lease from a tab with a longer `leaseMs` (two app versions open after a deploy). A record written before this change has no length and is respected as before.
 
-Core grew by about 30 bytes gzipped and stays inside its budget (decision 0014).
+Core grew by under 10 bytes gzipped and stays inside its budget (decision 0014).
 
 ## Consequence for servers with different clocks
 
-The server stores use the app's clock, not the database's `now()`. If two app servers' clocks differ by more than `staleClaimMs` (5 minutes by default), the server behind may now take over a live claim made by the server ahead. It could already happen the other way round. Either way the token check means only one request commits, and the client's retry gets that answer. Work a handler does outside the transaction (an email, a call to another service) may run twice, which docs/protocol.md already says to avoid. Keep server clocks in sync (NTP); this is in packages/server/README.md.
+The server stores use the app's clock, not the database's `now()`. If two app servers' clocks differ by more than `staleClaimMs` (5 minutes by default), the server ahead could already take over a live claim from the server behind. Now a purge run on the server behind also removes live claims made by the server ahead; each such request gets `ClaimLostError`, its write rolls back, and the handler claims again, so its work runs once more per purge. The token check still means only one request commits for a key. Work a handler does outside the transaction (an email, a call to another service) can run again, which docs/protocol.md already says to avoid. Keep server clocks in sync (NTP); this is in packages/server/README.md.
 
 ## Documented, not changed
 

@@ -38,16 +38,20 @@ const stores: [string, () => Promise<IdempotencyStore<unknown>>][] = [
 ];
 
 describe.each(stores)("%s: claim stamped while the clock was a day ahead", (_name, make) => {
-  it("is taken over once the clock is corrected, not a day later", async () => {
+  it("is cleared by the next purge once the clock is corrected, not a day later", async () => {
     const store = await make();
     expect((await store.claim({ ...rec, now: T0 + DAY })).type).toBe("claimed");
-    expect((await store.claim({ ...rec, now: T0 + 10 * MIN })).type).toBe("claimed");
+    // claim() itself does not take over a claim from the future (see below).
+    expect((await store.claim({ ...rec, now: T0 + 10 * MIN })).type).toBe("in_progress");
+    expect(await store.purgeExpired(T0 + 10 * MIN)).toBe(1);
+    expect((await store.claim({ ...rec, now: T0 + 11 * MIN })).type).toBe("claimed");
   });
 
-  it("is purged once the clock is corrected", async () => {
+  it("two servers with clocks 10 minutes apart do not take a live claim from each other", async () => {
     const store = await make();
-    expect((await store.claim({ ...rec, now: T0 + DAY })).type).toBe("claimed");
-    expect(await store.purgeExpired(T0 + 10 * MIN)).toBe(1);
+    const ahead = T0 + 10 * MIN;
+    expect((await store.claim({ ...rec, now: ahead })).type).toBe("claimed");
+    expect((await store.claim({ ...rec, now: T0 + 1000 })).type).toBe("in_progress");
   });
 
   it("a claim a little ahead (inside staleClaimMs) is still live", async () => {

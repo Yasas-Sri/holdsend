@@ -91,10 +91,10 @@ export class MemoryIdempotencyStore implements IdempotencyStore<MemoryTx> {
     // In progress. A different request under the same key is a conflict,
     // even when the claim is stale: the original may still be retried.
     if (record.requestHash !== input.requestHash) return { type: "conflict" };
-    // Stale either way: a claim stamped while this clock was ahead (by more
-    // than staleClaimMs) would otherwise lock the key until real time caught
-    // up. Taking over early is safe: completion checks the token.
-    if (Math.abs(now - (record.claimedAt ?? 0)) > this.staleClaimMs) {
+    // Only a past claim is taken over here. A claim stamped while a clock was
+    // ahead is cleared by purgeExpired; taking it over here would let two
+    // servers with clocks apart take it from each other in a loop.
+    if (now - (record.claimedAt ?? 0) > this.staleClaimMs) {
       const token = newKey();
       record.claimToken = token;
       record.claimedAt = now;
@@ -161,6 +161,7 @@ export class MemoryIdempotencyStore implements IdempotencyStore<MemoryTx> {
   async purgeExpired(now: number = this.clock()): Promise<number> {
     let count = 0;
     for (const [key, record] of this.records) {
+      // Either way: a claim stamped while a clock was ahead is cleared too.
       const staleClaim = record.state === "in_progress" && Math.abs(now - (record.claimedAt ?? 0)) > this.staleClaimMs;
       const expired = record.expiresAt !== undefined && record.expiresAt <= now;
       if (staleClaim || expired) {

@@ -70,6 +70,7 @@ describe("clock ahead, then corrected", () => {
     clock.t = T0 + MIN; // the network corrects the clock
     const b = await em.write("Trapped at the bridge");
     expect(b.duplicate).toBe(true);
+    expect(b.held).toBe(true); // the first one waits for the person: its age is unknown
     expect(b.item.key).toBe(a.item.key);
     await em.sendAll();
     await em.outbox.flush();

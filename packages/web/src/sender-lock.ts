@@ -54,6 +54,8 @@ export type LockedRun<T> = { ran: true; via: "web-lock" | "lease" | "alone"; val
 interface HolderRecord {
   holder: string;
   until: number;
+  /** The holder's leaseMs. Absent in records written before 0.3. */
+  lease?: number;
 }
 
 function makeHolderId(): string {
@@ -157,7 +159,8 @@ export class SenderLock {
     try {
       const parsed: unknown = JSON.parse(text);
       const r = parsed as Partial<HolderRecord>;
-      return typeof r.holder === "string" && typeof r.until === "number" ? { holder: r.holder, until: r.until } : null;
+      if (typeof r.holder !== "string" || typeof r.until !== "number") return null;
+      return typeof r.lease === "number" ? { holder: r.holder, until: r.until, lease: r.lease } : { holder: r.holder, until: r.until };
     } catch {
       return null;
     }
@@ -165,7 +168,7 @@ export class SenderLock {
 
   /** Writes our record. False when storage refuses writes. */
   private stamp(storage: LeaseStorage): boolean {
-    const record: HolderRecord = { holder: this.holderId, until: this.now() + this.leaseMs };
+    const record: HolderRecord = { holder: this.holderId, until: this.now() + this.leaseMs, lease: this.leaseMs };
     try {
       storage.setItem(this.recordKey, JSON.stringify(record));
       return true;
@@ -177,9 +180,12 @@ export class SenderLock {
   private async underLease<T>(storage: LeaseStorage, task: () => Promise<T>): Promise<LockedRun<T>> {
     const before = this.currentHolder(storage);
     const now = this.now();
-    // A lease that ends further ahead than one lease can last was stamped
-    // while the clock was ahead; its holder is not renewing it in our time.
-    const someoneElse = before !== null && before.holder !== this.holderId && before.until > now && before.until - now <= this.leaseMs;
+    // A lease that ends further ahead than its own length was stamped while
+    // the clock was ahead; its holder is not renewing it in our time. Each
+    // record carries its holder's leaseMs, so tabs with different settings
+    // still respect each other. An older record without it is respected.
+    const someoneElse =
+      before !== null && before.holder !== this.holderId && before.until > now && !(before.until - now > (before.lease ?? Infinity));
     if (someoneElse) return { ran: false };
     if (!this.stamp(storage)) return { ran: true, via: "alone", value: await task() };
 
