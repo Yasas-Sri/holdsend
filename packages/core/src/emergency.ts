@@ -119,7 +119,14 @@ export class EmergencyOutbox {
         );
         const same =
           this.dedupeWithinMs > 0
-            ? mine.find((i) => sameWords(i.payload.text) === words && Math.abs(i.writtenAt - writtenAt) <= this.dedupeWithinMs)
+            ? mine.find(
+                (i) =>
+                  sameWords(i.payload.text) === words &&
+                  // A written time later than now (beyond a claim's length)
+                  // means the clock was set back since: its real age is
+                  // unknown, so the same words still count as the same tap.
+                  (Math.abs(i.writtenAt - writtenAt) <= this.dedupeWithinMs || i.writtenAt - now > this.policy.staleClaimMs),
+              )
             : undefined;
         if (same) {
           duplicate = true;

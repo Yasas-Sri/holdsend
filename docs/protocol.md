@@ -94,6 +94,11 @@ A bad value never fails the request. The item is stored without a written time.
 
 **Order feeds by arrival time. Never by written time.** The written time comes from a device clock nobody can check.
 
+Two edges of these bounds:
+
+- The client asks a person before sending anything written more than 30 days ago, and the server ignores a written time more than 30 days old. So an item a person approves after 30 days, or one written just under 30 days ago by a device clock that runs behind, arrives with no written time and is shown without a "written offline" line.
+- After its own format check, `acceptWrittenAt` uses JavaScript's `Date.parse`, which accepts a few dates other parsers refuse (`2026-02-30` reads as 2 March, `24:00` as midnight the next day). A server in another language may ignore those instead. The result is display only and always inside the bounds.
+
 ## The stored item format
 
 What a `Store` keeps on the device is a JSON array of `OutboxItem` objects (see `packages/core/src/types.ts`). A custom store must save each item exactly as it gets it and return it unchanged: no field renamed, dropped or converted. Order is not kept: a store may return items in any order. The checks in [test/store-contract.ts](../test/store-contract.ts) test a store against these rules.

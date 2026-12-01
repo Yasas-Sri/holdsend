@@ -179,8 +179,10 @@ export function settle(items: OutboxItem[], key: string, token: string, outcome:
         // the network, so it does not use up the attempt budget. But silence
         // that lasts longer than giveUpAfterMs is shown to the person.
         item.attempts = Math.max(0, item.attempts - 1);
-        item.noAnswerSince ??= now;
-        if (now - item.noAnswerSince > policy.giveUpAfterMs) {
+        // A start stamped while the clock was ahead would put off giving up
+        // by as long as the clock was wrong; restart the count from now.
+        const since = item.noAnswerSince! <= now ? item.noAnswerSince! : (item.noAnswerSince = now);
+        if (now - since > policy.giveUpAfterMs) {
           item.state = "stuck";
           item.stuckReason = "unreachable";
           return;

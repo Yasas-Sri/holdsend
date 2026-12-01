@@ -176,7 +176,10 @@ export class SenderLock {
 
   private async underLease<T>(storage: LeaseStorage, task: () => Promise<T>): Promise<LockedRun<T>> {
     const before = this.currentHolder(storage);
-    const someoneElse = before !== null && before.holder !== this.holderId && before.until > this.now();
+    const now = this.now();
+    // A lease that ends further ahead than one lease can last was stamped
+    // while the clock was ahead; its holder is not renewing it in our time.
+    const someoneElse = before !== null && before.holder !== this.holderId && before.until > now && before.until - now <= this.leaseMs;
     if (someoneElse) return { ran: false };
     if (!this.stamp(storage)) return { ran: true, via: "alone", value: await task() };
 

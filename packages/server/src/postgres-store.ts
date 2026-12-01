@@ -232,7 +232,10 @@ export class PostgresIdempotencyStore implements IdempotencyStore<Queryable> {
     }
     // In progress with the same request. Take over a claim nobody finished,
     // with the same guard completion uses: the old token must still be current.
-    if (now.getTime() - toMs(row.claimed_at) > this.staleClaimMs) {
+    // Stale either way: a claim stamped while a clock was ahead (by more
+    // than staleClaimMs) would otherwise lock the key until real time caught
+    // up. Taking over early is safe: completion checks the token.
+    if (Math.abs(now.getTime() - toMs(row.claimed_at)) > this.staleClaimMs) {
       const token = newKey();
       const taken = await this.db.query(
         `UPDATE ${this.t}
@@ -295,12 +298,13 @@ export class PostgresIdempotencyStore implements IdempotencyStore<Queryable> {
   async purgeExpired(now: number = this.clock()): Promise<number> {
     const at = new Date(now);
     const staleBefore = new Date(now - this.staleClaimMs);
+    const staleAfter = new Date(now + this.staleClaimMs);
     const deleted = await this.db.query(
       `DELETE FROM ${this.t}
         WHERE (expires_at IS NOT NULL AND expires_at <= $1)
-           OR (state = 'in_progress' AND claimed_at < $2)
+           OR (state = 'in_progress' AND (claimed_at < $2 OR claimed_at > $3))
         RETURNING 1`,
-      [at, staleBefore],
+      [at, staleBefore, staleAfter],
     );
     return touched(deleted);
   }
