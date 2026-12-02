@@ -20,6 +20,8 @@ export interface StoreHarness {
   durable: boolean;
   /**
    * Makes the next save of this harness's items fail, as a full disk would.
+   * The failure must last for that whole save, including any retries the
+   * store makes on its own.
    * Leave it out only for a store that cannot fail to save (memory); the
    * check that needs it then does nothing.
    */

@@ -21,7 +21,8 @@ export interface CreateWebStoreOptions extends IndexedDbStoreOptions {
    * waiting on disk for this session, so it should be rare and visible. It
    * is not called when the database reads but refuses new writes (a full
    * disk) while items are waiting in it: the IndexedDB store is kept then, so
-   * those items are shown, and its `isDurable()` is false.
+   * those items are shown and can be removed (sending them needs room), and
+   * its `isDurable()` is false.
    */
   onFallback?: (reason: unknown) => void;
 }
@@ -35,8 +36,8 @@ export interface CreateWebStoreOptions extends IndexedDbStoreOptions {
  *
  * When IndexedDB opens and reads but a test write fails (most often a full
  * disk), the result depends on what is waiting: with items on disk, the
- * IndexedDB store is returned so they are shown and can still be sent or
- * removed, and new writes may fail until there is room; with nothing
+ * IndexedDB store is returned so they are shown and can be cancelled or
+ * discarded; sending them and new writes fail until there is room; with nothing
  * waiting, the memory store is returned. Either way `isDurable()` is false.
  *
  * What `isDurable()` can and cannot tell you: it is false when storage is

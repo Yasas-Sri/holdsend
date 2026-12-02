@@ -60,3 +60,35 @@ describe("the KeyValueStore size limit holds over many settles", () => {
     expect(JSON.parse(data.get("holdsend:outbox")!)[0].lastError).toBeUndefined();
   });
 });
+
+describe("a queue past the hard ceiling still drains (second review)", () => {
+  it("drains once the server is back after an outage carried it past the ceiling", async () => {
+    const { storage, data } = memoryStorage();
+    let now = 1_800_000_000_000;
+    let up = false;
+    let n = 0;
+    const outbox = new Outbox<{ text: string }>({
+      store: new KeyValueStore(storage, { maxBytes: 20_000 }),
+      now: () => now,
+      newKey: () => `synthetic-key-${(n += 1)}`,
+      policy: { retryDelaysMs: [1], maxAttempts: 1000 },
+      send: async () => (up ? { type: "sent" as const } : { type: "retry" as const, error: { message: "Service Unavailable: upstream timed out" } }),
+    });
+    await expect(
+      (async () => {
+        for (;;) await outbox.add("note", { text: "p".repeat(100) });
+      })(),
+    ).rejects.toBeInstanceOf(OutboxTooLargeError);
+    for (let i = 0; i < 40; i += 1) {
+      now += 10 * 60_000;
+      await outbox.flush().catch(() => undefined);
+    }
+    expect(Buffer.byteLength(data.get("holdsend:outbox")!, "utf8")).toBeGreaterThan(20_000 * 1.2 - 400);
+    up = true;
+    for (let i = 0; i < 20 && JSON.parse(data.get("holdsend:outbox")!).length > 0; i += 1) {
+      now += 10 * 60_000;
+      await outbox.flush().catch(() => undefined);
+    }
+    expect(JSON.parse(data.get("holdsend:outbox")!)).toEqual([]);
+  });
+});

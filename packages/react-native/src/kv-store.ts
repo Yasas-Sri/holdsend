@@ -57,8 +57,8 @@ export interface KeyValueStoreOptions {
    * queue it cannot read would lock the person out of everything waiting in
    * it. A write that adds to a queue over the limit fails instead, so the
    * app can say so. Sending and settling items already in the queue may pass
-   * the limit by up to a fifth (they record a few fields per attempt), never
-   * more. Keep photos and files out of payloads (store a reference). With
+   * the limit by up to a fifth (they record a few fields per attempt); past
+   * that, only claims for sending are written, so the queue still drains. Keep photos and files out of payloads (store a reference). With
    * MMKV, which has no such limit, raise it or pass Infinity.
    */
   maxBytes?: number;
@@ -70,9 +70,11 @@ const SETTLE_SLACK_BYTES = 4096;
 /**
  * The hard ceiling, as a share of `maxBytes`. Over `maxBytes`, updates that
  * send or settle items may still grow the queue a little each, but many of
- * them together must not carry it to the size Android cannot read back. No
- * update that grows the queue past `maxBytes * HARD_CEILING` is written; ones
- * that shrink it always are.
+ * them together must not carry it to the size Android cannot read back. Past
+ * `maxBytes * HARD_CEILING` an update that grows the queue is written only
+ * when every item it grew was claimed for sending by it: a claim must always
+ * go through or a full queue could never drain, and its fields go again when
+ * the attempt settles. An update that shrinks the queue is always written.
  */
 const HARD_CEILING = 1.2;
 
@@ -146,6 +148,17 @@ function setChain(backend: object, key: string, chain: Promise<unknown>): void {
   byKey.set(key, chain);
 }
 
+/** True when every item that grew between `before` and `after` was claimed by this change (it has a new claim token). */
+function onlyClaims<P>(before: OutboxItem<P>[], after: OutboxItem<P>[]): boolean {
+  const old = new Map(before.map((item) => [item.key, item]));
+  return after.every((item) => {
+    const was = old.get(item.key);
+    if (!was) return false;
+    if (item.claimToken !== undefined && item.claimToken !== was.claimToken) return true;
+    return utf8Bytes(JSON.stringify(item)) <= utf8Bytes(JSON.stringify(was));
+  });
+}
+
 export class KeyValueStore<P = unknown> implements Store<P> {
   private readonly backend: AsyncKeyValue;
   private readonly key: string;
@@ -183,7 +196,7 @@ export class KeyValueStore<P = unknown> implements Store<P> {
       // never drain. Those small steps add up over many items, so past the
       // hard ceiling nothing that grows the queue is written at all.
       const grows = items.length > countBefore || bytes > bytesBefore + SETTLE_SLACK_BYTES;
-      const pastCeiling = bytes > this.maxBytes * HARD_CEILING && bytes > bytesBefore;
+      const pastCeiling = bytes > this.maxBytes * HARD_CEILING && bytes > bytesBefore && !onlyClaims(parse<P>(stored), items);
       if ((bytes > this.maxBytes && grows) || pastCeiling) throw new OutboxTooLargeError(bytes, this.maxBytes);
       await this.backend.setItem(this.key, text);
       return value;

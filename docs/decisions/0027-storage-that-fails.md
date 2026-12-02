@@ -13,12 +13,16 @@ The final audit brief names storage that fails or lies as a place to look hardes
 
 ## Choice
 
-1. The core cuts `lastError.message` to 500 characters when it records it. `KeyValueStore` has a hard ceiling at a fifth over `maxBytes` (1.8 MB by default): no update that grows the queue past it is written, while one that shrinks it always is. Adds are still refused over `maxBytes`, as before. Past the ceiling, a claim or settle that would grow the queue fails with `OutboxTooLargeError`; the item stays where it was (a dead claim is taken over later with the same key), and cancelling or discarding items makes room. With messages cut, reaching the ceiling takes a very long queue, which docs/low-end.md already advises against.
-2. When IndexedDB opens and reads but the probe write fails, `createWebStore` keeps the IndexedDB store if items are waiting in it, so they are shown and can be sent or removed; its `isDurable()` is false, so the app warns. With nothing waiting it falls back to memory as before, and calls `onFallback`.
+1. The core cuts `lastError.message` to 500 characters when it records it (without leaving half of a surrogate pair). `KeyValueStore` has a hard ceiling at a fifth over `maxBytes` (1.8 MB by default). Past it, an update that grows the queue is written only when every item it grew was claimed for sending by that update (the item has a new claim token); an update that shrinks the queue is always written. Adds are still refused over `maxBytes`, as before. So past the ceiling a failed attempt whose record would grow the queue is refused with `OutboxTooLargeError`; the item stays `sending` and is taken over later with the same key, which is a replay if the server already has it. A successful attempt shrinks the queue, so the queue drains once the server answers. Cancelling or discarding items also makes room.
+2. When IndexedDB opens and reads but the probe write fails, `createWebStore` keeps the IndexedDB store if items are waiting in it, so they are shown and can be cancelled or discarded (deletes work on a full disk); sending them and writing new ones fail until there is room. Its `isDurable()` is false, so the app warns, and `onFallback` is not called. With nothing waiting it falls back to memory as before, and calls `onFallback`.
 3. The policy is now: never bump `VERSION`. New data goes into the existing object stores (`meta` takes any key). A test pins the version at 1.
 4. The `Store` doc comment says `update` rejects when its save fails. `StoreHarness` has an optional `failNextWrite()`, and a tenth check, "a save that fails rejects update and saves nothing", uses it. It runs against `IndexedDbStore` (a put that aborts its transaction, as a quota error at commit does) and both `KeyValueStore` fakes; a new broken store that swallows the failure shows the check can fail. `MemoryStore` cannot fail to save, so its harness leaves the hook out. An app's own harness that leaves it out keeps passing.
 
-Core grew by a few bytes and stays inside its budget (decision 0014).
+## Second review
+
+A second agent reviewed the fix and found that the first version of the ceiling refused every update that grew the queue, including claims. Every claim adds a claim token, so a queue that crossed the ceiling during an outage could never send again: in its test, 0 of 89 items were sent over 200 flushes after the server came back, and they showed as plain waiting. That is why claims are exempt (choice 1), with a test that such a queue drains. It also found that the full-disk test failed only the probe's writes, which hid that sending needs room too (choice 2 now says so, and the test fails every write); that the contract hook must fail a store's own retries too (the harness doc says so); and that a cut message could end in half a surrogate pair.
+
+Core grew by 29 bytes gzipped (5,300 of 5,376) and stays inside its budget (decision 0014).
 
 ## Checked and found correct
 
