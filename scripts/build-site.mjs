@@ -80,6 +80,7 @@ export const PAGES = [
       ["0024 A redirect is not the server's answer", "docs/decisions/0024-redirects-are-not-an-answer.md"],
       ["0025 The drafts API is settled before 0.3.0", "docs/decisions/0025-drafts-api-before-0.3.md"],
       ["0026 Stamps from a clock that was ahead", "docs/decisions/0026-stamps-from-a-clock-ahead.md"],
+      ["0027 Storage that fails or lies", "docs/decisions/0027-storage-that-fails.md"],
     ],
   ],
   [

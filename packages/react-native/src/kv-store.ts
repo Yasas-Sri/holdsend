@@ -55,16 +55,28 @@ export interface KeyValueStoreOptions {
    * Largest queue, in UTF-8 bytes, this store will write. Default 1.5 MB.
    * Android's AsyncStorage cannot read back a value much over 2 MB, and a
    * queue it cannot read would lock the person out of everything waiting in
-   * it. A write that would pass the limit fails instead, so the app can say
-   * so. Keep photos and files out of payloads (store a reference). With
+   * it. A write that adds to a queue over the limit fails instead, so the
+   * app can say so. Sending and settling items already in the queue may pass
+   * the limit by up to a fifth (they record a few fields per attempt), never
+   * more. Keep photos and files out of payloads (store a reference). With
    * MMKV, which has no such limit, raise it or pass Infinity.
    */
   maxBytes?: number;
 }
 
-/** Thrown instead of writing a queue too large to be read back safely. Nothing is written. */
 /** How much an update that adds nothing may grow the queue when it is over the limit: room for the fields that settling an attempt records. */
 const SETTLE_SLACK_BYTES = 4096;
+
+/**
+ * The hard ceiling, as a share of `maxBytes`. Over `maxBytes`, updates that
+ * send or settle items may still grow the queue a little each, but many of
+ * them together must not carry it to the size Android cannot read back. No
+ * update that grows the queue past `maxBytes * HARD_CEILING` is written; ones
+ * that shrink it always are.
+ */
+const HARD_CEILING = 1.2;
+
+/** Thrown instead of writing a queue too large to be read back safely. Nothing is written. */
 
 export class OutboxTooLargeError extends Error {
   constructor(readonly bytes: number, readonly maxBytes: number) {
@@ -168,9 +180,11 @@ export class KeyValueStore<P = unknown> implements Store<P> {
       // Over the limit, refuse updates that add items or grow the queue by
       // more than bookkeeping does. Updates that send, settle or remove items
       // still go through (settling adds a few fields), or a full outbox could
-      // never drain.
+      // never drain. Those small steps add up over many items, so past the
+      // hard ceiling nothing that grows the queue is written at all.
       const grows = items.length > countBefore || bytes > bytesBefore + SETTLE_SLACK_BYTES;
-      if (bytes > this.maxBytes && grows) throw new OutboxTooLargeError(bytes, this.maxBytes);
+      const pastCeiling = bytes > this.maxBytes * HARD_CEILING && bytes > bytesBefore;
+      if ((bytes > this.maxBytes && grows) || pastCeiling) throw new OutboxTooLargeError(bytes, this.maxBytes);
       await this.backend.setItem(this.key, text);
       return value;
     });

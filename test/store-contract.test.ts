@@ -1,4 +1,4 @@
-import { IDBFactory } from "fake-indexeddb";
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { describe, expect, it } from "vitest";
 import { MemoryStore, type OutboxItem, type Store } from "@holdsend/core";
 import { IndexedDbStore } from "@holdsend/web";
@@ -8,15 +8,23 @@ import { contractChecks, type Payload, type StoreHarness } from "./store-contrac
 const tick = () => new Promise((resolve) => setTimeout(resolve, Math.floor(Math.random() * 3)));
 
 /** AsyncStorage-like: every call yields to the event loop, like the real bridge. */
-function fakeAsyncStorage(): AsyncKeyValue {
+function fakeAsyncStorage(): AsyncKeyValue & { failNextWrite(): void } {
   const data = new Map<string, string>();
+  let failNext = false;
   return {
+    failNextWrite() {
+      failNext = true;
+    },
     async getItem(k) {
       await tick();
       return data.get(k) ?? null;
     },
     async setItem(k, v) {
       await tick();
+      if (failNext) {
+        failNext = false;
+        throw new Error("synthetic full disk");
+      }
       data.set(k, v);
     },
     async removeItem(k) {
@@ -28,6 +36,20 @@ function fakeAsyncStorage(): AsyncKeyValue {
 
 let databases = 0;
 
+/**
+ * The next put into any fake IndexedDB aborts its transaction, as a browser
+ * does when a commit runs out of quota.
+ */
+function failNextIndexedDbWrite(): void {
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore["put"]>) {
+    IDBObjectStore.prototype.put = put;
+    const request = put.apply(this, args);
+    this.transaction.abort();
+    return request;
+  };
+}
+
 const builtIn: Record<string, () => StoreHarness> = {
   MemoryStore: () => {
     // One store per harness: a MemoryStore's items live in the store itself.
@@ -37,18 +59,26 @@ const builtIn: Record<string, () => StoreHarness> = {
   IndexedDbStore: () => {
     const factory = new IDBFactory();
     const name = `contract-${(databases += 1)}`;
-    return { open: () => new IndexedDbStore<Payload>({ name, indexedDB: factory }), durable: true };
+    return { open: () => new IndexedDbStore<Payload>({ name, indexedDB: factory }), durable: true, failNextWrite: failNextIndexedDbWrite };
   },
   "KeyValueStore over AsyncStorage": () => {
     const storage = fakeAsyncStorage();
     // Stores over one storage share their update chain only within one
     // runtime, which is the case the contract covers for React Native.
-    return { open: () => new KeyValueStore<Payload>(storage), durable: true };
+    return { open: () => new KeyValueStore<Payload>(storage), durable: true, failNextWrite: () => storage.failNextWrite() };
   },
   "KeyValueStore over MMKV": () => {
     const data = new Map<string, string>();
-    const mmkv = fromMmkv({ getString: (k) => data.get(k), set: (k, v) => void data.set(k, v), delete: (k) => void data.delete(k) });
-    return { open: () => new KeyValueStore<Payload>(mmkv), durable: true };
+    let failNext = false;
+    const set = (k: string, v: string) => {
+      if (failNext) {
+        failNext = false;
+        throw new Error("synthetic full disk");
+      }
+      data.set(k, v);
+    };
+    const mmkv = fromMmkv({ getString: (k) => data.get(k), set, delete: (k) => void data.delete(k) });
+    return { open: () => new KeyValueStore<Payload>(mmkv), durable: true, failNextWrite: () => void (failNext = true) };
   },
 };
 
@@ -61,11 +91,15 @@ describe.each(Object.entries(builtIn))("Store contract: %s", (_name, make) => {
 // Deliberately broken stores, each over one shared JSON string, to show that
 // the checks catch each way of breaking the contract.
 
-type Box = { json: string };
+type Box = { json: string; failNext?: boolean };
 
 function correctUpdate<T>(box: Box, fn: (items: OutboxItem<Payload>[]) => T): T {
   const working = JSON.parse(box.json) as OutboxItem<Payload>[];
   const result = fn(working);
+  if (box.failNext) {
+    box.failNext = false;
+    throw new Error("synthetic full disk");
+  }
   box.json = JSON.stringify(working);
   return result;
 }
@@ -241,6 +275,25 @@ const broken: Record<string, { store: (box: Box) => Store<Payload>; breaks: stri
         }
       })(box),
   },
+  "resolves although its save failed": {
+    breaks: "a save that fails rejects update and saves nothing",
+    store: (box) =>
+      new (class extends BoxStore {
+        override async update<T>(fn: (items: OutboxItem<Payload>[]) => T): Promise<T> {
+          const working = JSON.parse(this.box.json) as OutboxItem<Payload>[];
+          const result = fn(working);
+          try {
+            if (box.failNext) throw new Error("synthetic full disk");
+            this.box.json = JSON.stringify(working);
+          } catch {
+            /* swallowed */
+          } finally {
+            box.failNext = false;
+          }
+          return result;
+        }
+      })(box),
+  },
   "says durable while it keeps nothing": {
     breaks: "a store that says durable keeps items for a new store",
     opens: "fresh",
@@ -256,7 +309,7 @@ describe("Store contract checks catch broken stores", () => {
       const box: Box = { json: "[]" };
       const shared = store(box);
       const open = { shared: () => shared, perOpen: () => store(box), fresh: () => store({ json: "[]" }) }[opens];
-      return { open, durable: true };
+      return { open, durable: true, failNextWrite: () => void (box.failNext = true) };
     };
     await expect(check!.run(make)).rejects.toThrow(/store contract/);
   });
@@ -274,6 +327,7 @@ describe("Store contract checks catch broken stores", () => {
               }
             })(box),
           durable: true,
+          failNextWrite: () => void (box.failNext = true),
         };
       });
     }

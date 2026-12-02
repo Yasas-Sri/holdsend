@@ -18,6 +18,12 @@ export interface StoreHarness {
   open(): Store<Payload>;
   /** Whether `isDurable()` should say true for a store that works normally. */
   durable: boolean;
+  /**
+   * Makes the next save of this harness's items fail, as a full disk would.
+   * Leave it out only for a store that cannot fail to save (memory); the
+   * check that needs it then does nothing.
+   */
+  failNextWrite?: () => void;
 }
 
 export interface ContractCheck {
@@ -235,6 +241,30 @@ export const contractChecks: ContractCheck[] = [
         items.push(plainItem("k-durable"));
       });
       same(await harness.open().read(), [plainItem("k-durable")], "items read by a new store after a durable store saved them");
+    },
+  },
+  {
+    name: "a save that fails rejects update and saves nothing",
+    async run(make) {
+      const harness = make();
+      if (!harness.failNextWrite) return;
+      const store = harness.open();
+      await store.update((items) => {
+        items.push(plainItem("k-before"));
+      });
+      harness.failNextWrite();
+      let rejected = false;
+      await store
+        .update((items) => {
+          items.push(plainItem("k-lost"));
+        })
+        .catch(() => (rejected = true));
+      if (!rejected) fail("update() resolved although its save failed: the outbox would tell the app an unsaved item is kept");
+      same(byKey(await harness.open().read()), [plainItem("k-before")], "items after a failed save");
+      await store.update((items) => {
+        items.push(plainItem("k-after"));
+      });
+      same(byKey(await harness.open().read()), [plainItem("k-after"), plainItem("k-before")], "items after a save that follows a failed one");
     },
   },
 ];

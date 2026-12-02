@@ -155,7 +155,8 @@ export function settle(items: OutboxItem[], key: string, token: string, outcome:
   delete item.claimedAt;
   delete item.claimToken;
   item.lastAttempt = outcome.type === "retry" ? (outcome.noAnswer ? "no_answer" : "server_busy") : outcome.type === "busy" ? "server_busy" : "refused";
-  if (outcome.error) item.lastError = { ...outcome.error };
+  // Cut long messages (a proxy's whole error page): every stored byte is rewritten on each save.
+  if (outcome.error) item.lastError = { ...outcome.error, message: String(outcome.error.message).slice(0, 500) };
   const answered = !(outcome.type === "retry" && outcome.noAnswer);
   if (answered) delete item.noAnswerSince;
   if (!(outcome.type === "retry" && outcome.timedOut)) delete item.timeouts;

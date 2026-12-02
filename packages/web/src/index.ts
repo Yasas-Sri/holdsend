@@ -18,7 +18,10 @@ export interface CreateWebStoreOptions extends IndexedDbStoreOptions {
   /**
    * Called when IndexedDB could not be used and the store falls back to
    * memory, with the reason. Log it: a fallback hides anything already
-   * waiting on disk for this session, so it should be rare and visible.
+   * waiting on disk for this session, so it should be rare and visible. It
+   * is not called when the database reads but refuses new writes (a full
+   * disk) while items are waiting in it: the IndexedDB store is kept then, so
+   * those items are shown, and its `isDurable()` is false.
    */
   onFallback?: (reason: unknown) => void;
 }
@@ -29,6 +32,12 @@ export interface CreateWebStoreOptions extends IndexedDbStoreOptions {
  * IndexedDB once and then succeeds). Check `store.isDurable()` and warn the
  * person when it is false: what they write then lasts only as long as the
  * tab.
+ *
+ * When IndexedDB opens and reads but a test write fails (most often a full
+ * disk), the result depends on what is waiting: with items on disk, the
+ * IndexedDB store is returned so they are shown and can still be sent or
+ * removed, and new writes may fail until there is room; with nothing
+ * waiting, the memory store is returned. Either way `isDurable()` is false.
  *
  * What `isDurable()` can and cannot tell you: it is false when storage is
  * blocked or unusable. A private window usually still reports true, because
@@ -42,8 +51,9 @@ export async function createWebStore<P = unknown>(options: CreateWebStoreOptions
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const store = new IndexedDbStore<P>(storeOptions);
-      await store.read(); // surfaces the real error if the database cannot be opened
-      if (await store.isDurable()) return store;
+      const waiting = await store.read(); // surfaces the real error if the database cannot be opened
+      // Writes fail but items are waiting on disk: a memory store would hide them.
+      if ((await store.isDurable()) || waiting.length > 0) return store;
       store.close();
     } catch (err) {
       reason = err;

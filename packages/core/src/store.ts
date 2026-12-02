@@ -34,7 +34,9 @@ export interface Store<P = unknown> {
   /**
    * Runs `fn` on the current items and saves whatever it leaves in the array,
    * as one atomic step. Returns what `fn` returns. If `fn` throws, nothing is
-   * saved.
+   * saved. If the save fails (a full disk, a closed database), `update`
+   * rejects: it must never resolve without having saved, since the outbox
+   * tells the app an item is kept once `update` resolves.
    */
   update<T>(fn: (items: OutboxItem<P>[]) => T): Promise<T>;
   /** False when items are known not to survive the app being closed (see above for what cannot be detected). */

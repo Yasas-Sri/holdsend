@@ -23,10 +23,12 @@ export interface IndexedDbStoreOptions {
 const ITEMS = "items";
 const META = "meta";
 /**
- * The database schema version. Policy: a later HoldSend version may only add
- * to this schema in an upgrade that older code can still read, and must never
- * bump it without that. A tab still running an older version gets a
- * versionchange event, closes its connection and reopens on next use.
+ * The database schema version. Policy: never bump it. IndexedDB refuses to
+ * open a database at a lower version than the one it is at (VersionError),
+ * so after a bump every tab still running older code would fail every read
+ * and write until it is reloaded. New data goes into the existing object
+ * stores (`meta` takes any key). The versionchange handler below is there for
+ * a database deleted or upgraded by something else.
  */
 const VERSION = 1;
 

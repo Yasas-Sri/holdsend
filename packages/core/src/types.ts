@@ -105,6 +105,7 @@ export interface OutboxItem<P = unknown> {
    */
   askBy?: number;
   stuckReason?: StuckReason;
+  /** The last attempt's error, for display. Its message is cut to 500 characters. */
   lastError?: ItemError;
   /**
    * Why the last attempt did not end in a confirmed delivery, when it did
