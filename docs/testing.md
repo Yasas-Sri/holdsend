@@ -39,7 +39,7 @@ A test that passes against broken code proves nothing. Each of these deliberate 
 
 ## Real Postgres
 
-`packages/server/test/real-postgres.test.ts` runs in CI against a Postgres 16 server with a pool of ten connections: sixty concurrent copies of one request must create one row, and twenty concurrent takeovers of a stale claim must produce one winner while the old owner's commit fails. Locally it runs when `HOLDSEND_PG_URL` is set. `schema-locks-real-postgres.test.ts` runs in the same job: running `postgresSchema()` again while another transaction has the table open must not wait for it (issue #54).
+`packages/server/test/real-postgres.test.ts` runs in CI against a Postgres 16 server with a pool of ten connections: sixty concurrent copies of one request must create one row, and twenty concurrent takeovers of a stale claim must produce one winner while the old owner's commit fails. Locally it runs when `HOLDSEND_PG_URL` is set. `schema-locks-real-postgres.test.ts` runs in the same job: running `postgresSchema()` again while another transaction has the table open must not wait for it (issue #54). `transaction-real-postgres.test.ts` checks the transaction itself: a write the app's caught error rolled back is not answered `201`, a connection killed during `create` frees the claim without crashing the process, and twenty edits of one draft get twenty revisions when the database default is REPEATABLE READ or SERIALIZABLE ([decision 0028](decisions/0028-the-postgres-transaction.md)). `pg-pool-transaction.test.ts` checks the same rules against a fake pool in every run.
 
 ## Audit regressions
 

@@ -33,7 +33,7 @@ For Postgres, run `postgresDraftSchema()` once and use `new PostgresDraftLog({ d
 - Send one device's updates one at a time, in order, and give each `baseId` (the update it was written on). Updates sent at once can arrive out of order and show up as a false conflict (reported, never lost).
 - Keep `writtenAt` the same on every retry of an update, because it is part of what the key stands for. It is for display only; it is not checked against the clock.
 - A payload is plain JSON up to 256 KiB (counted in UTF-8 bytes), without NUL characters or lone surrogates. Larger or malformed updates are answered 400 and not stored. Set your own request size limit too.
-- Postgres needs the default READ COMMITTED transaction level (`pgPoolTransaction` uses it).
+- Postgres needs READ COMMITTED. `pgPoolTransaction` starts every transaction at that level, whatever the database's default; a `transaction` function you write yourself must do the same.
 - `readDraftState` loads the whole log of one draft, so keep drafts to a sensible number of edits.
 
 ## On the device

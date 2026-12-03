@@ -27,6 +27,8 @@ export interface QueryResultLike {
   rowCount?: number | null;
   /** PGlite reports affected rows under this name. */
   affectedRows?: number;
+  /** The command tag (node-postgres): "ROLLBACK" for a COMMIT that rolled back. */
+  command?: string;
 }
 
 export interface Queryable {
@@ -277,10 +279,21 @@ export class PostgresIdempotencyStore implements IdempotencyStore<Queryable> {
   }
 
   async release(id: RecordId, token: string): Promise<void> {
-    await this.db.query(
-      `DELETE FROM ${this.t} WHERE owner = $1 AND operation = $2 AND key = $3 AND state = 'in_progress' AND claim_token = $4`,
-      [id.owner, id.operation, id.key, token],
-    );
+    // At a SERIALIZABLE default, even this one statement can fail to
+    // serialize. The handler cannot retry a failed release, and the claim
+    // would block its key until it is stale, so try a few times here.
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await this.db.query(
+          `DELETE FROM ${this.t} WHERE owner = $1 AND operation = $2 AND key = $3 AND state = 'in_progress' AND claim_token = $4`,
+          [id.owner, id.operation, id.key, token],
+        );
+        return;
+      } catch (err) {
+        const code = (err as { code?: unknown } | null)?.code;
+        if (attempt >= 3 || (code !== "40001" && code !== "40P01")) throw err;
+      }
+    }
   }
 
   async tombstoneResource(tx: Queryable, { owner, operation, resourceRef }: ResourceId): Promise<number> {
@@ -318,28 +331,55 @@ export class PostgresIdempotencyStore implements IdempotencyStore<Queryable> {
 
 /** The part of a node-postgres `Pool` that `pgPoolTransaction` uses. */
 export interface PoolLike {
-  connect(): Promise<Queryable & { release(err?: unknown): void }>;
+  connect(): Promise<
+    Queryable & {
+      release(err?: unknown): void;
+      /** node-postgres clients are event emitters; see `pgPoolTransaction`. */
+      on?(event: "error", listener: (err: unknown) => void): unknown;
+      removeListener?(event: "error", listener: (err: unknown) => void): unknown;
+    }
+  >;
 }
 
-/** A `transaction` function for a node-postgres Pool: BEGIN, COMMIT, or ROLLBACK on error. */
+/**
+ * A `transaction` function for a node-postgres Pool: BEGIN, COMMIT, or ROLLBACK on error.
+ *
+ * Always READ COMMITTED, whatever the database's default: the claim guard and
+ * `PostgresDraftLog`'s lock rely on it. Rejects when Postgres rolled back
+ * instead of committing (a statement inside `fn` failed and `fn` caught the
+ * error). A connection that drops while `fn` runs fails the transaction
+ * instead of crashing the process.
+ */
 export function pgPoolTransaction(pool: PoolLike): <T>(fn: (tx: Queryable) => Promise<T>) => Promise<T> {
   return async <T>(fn: (tx: Queryable) => Promise<T>): Promise<T> => {
     const client = await pool.connect();
     let broken: unknown;
+    // pg-pool listens for a checked-out client's errors only while it is idle.
+    // A connection lost now (a failover, a killed backend) would emit 'error'
+    // with no listener, which ends the Node process. Keep it and destroy the
+    // client instead; the next query fails and the transaction rolls back.
+    const onError = (err: unknown): void => {
+      broken ??= err;
+    };
+    client.on?.("error", onError);
     try {
-      await client.query("BEGIN");
+      await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
       const value = await fn(client);
-      await client.query("COMMIT");
+      const done = await client.query("COMMIT");
+      // COMMIT of a transaction in which a statement failed succeeds, but
+      // rolls back: Postgres answers with the ROLLBACK command tag.
+      if (done.command === "ROLLBACK") throw new Error("transaction rolled back: a statement inside it failed");
       return value;
     } catch (err) {
       try {
         await client.query("ROLLBACK");
       } catch (rollbackErr) {
-        broken = rollbackErr;
+        broken ??= rollbackErr;
       }
       throw err;
     } finally {
-      // A client whose rollback failed is in an unknown state: destroy it.
+      client.removeListener?.("error", onError);
+      // A client whose connection failed is in an unknown state: destroy it.
       client.release(broken);
     }
   };

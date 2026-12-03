@@ -113,7 +113,10 @@ export class ClaimLostError extends Error {
 
 export interface IdempotencyStore<Tx = unknown> {
   claim(input: ClaimInput): Promise<ClaimOutcome>;
-  /** Runs `fn` in one database transaction. Commits if it resolves, rolls back if it throws. */
+  /**
+   * Runs `fn` in one database transaction. Commits if it resolves, rolls back if it throws.
+   * Rejects when the database rolled back instead of committing. For Postgres, runs at READ COMMITTED.
+   */
   transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
   /** Marks the record completed inside `tx`. Throws ClaimLostError if the claim is no longer held. */
   completeInTransaction(tx: Tx, input: CompleteInput): Promise<void>;

@@ -160,6 +160,8 @@ interface NewDraftUpdate<T = unknown> {
 interface PoolLike {
     connect(): Promise<Queryable & {
         release(err?: unknown): void;
+        on?(event: "error", listener: (err: unknown) => void): unknown;
+        removeListener?(event: "error", listener: (err: unknown) => void): unknown;
     }>;
 }
 
@@ -200,6 +202,7 @@ interface QueryResultLike {
     rows: unknown[];
     rowCount?: number | null;
     affectedRows?: number;
+    command?: string;
 }
 
 // Queryable

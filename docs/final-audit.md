@@ -43,7 +43,7 @@ Earlier audits are in [docs/audits](audits). Their findings have regression test
 These are the places past reviews found bugs, or where the reasoning is subtle.
 
 - **Claims and takeover.** A sender that dies mid-attempt, a claim that expires while the first sender is still waiting for its answer, and the order in which `settle` and a takeover can run.
-- **The Postgres transaction.** Claim, app work and completion in one transaction; what happens when the connection drops between them; the advisory lock in `PostgresDraftLog`; `postgresSchema()` with long transactions open.
+- **The Postgres transaction.** Claim, app work and completion in one transaction; what happens when the connection drops between them; the advisory lock in `PostgresDraftLog`; `postgresSchema()` with long transactions open. A review on 2026-12-03 found no path that doubles or loses a keyed item, but three gaps in `pgPoolTransaction`: a connection lost during the app's work crashed the Node process, a `COMMIT` that Postgres turned into a rollback counted as a commit, and the isolation level was the database's default, not READ COMMITTED ([decision 0028](decisions/0028-the-postgres-transaction.md)). Check the fixes, and any `transaction` function an app writes itself.
 - **Answers from the server.** `classifyResponse` and the status table in [protocol.md](protocol.md#response-codes-the-client-understands): a wrong mapping retries what must not be retried, or gives up on what must. The `hs1:` request fingerprint (`packages/server/src/hash.ts`) decides whether a retry is the same request. A review on 2026-11-29 checked both and found the transport, not the mapping, was the gap: a followed redirect gave a `200` from someone else ([decision 0024](decisions/0024-redirects-are-not-an-answer.md)). Check that the fix holds and that no other path lets a `2xx` come from anywhere but the server.
 - **JSON round trips.** Values that look like other values (the 2026-11-27 fix: a string `"42"` came back as a number). Every place that reads a stored value back.
 - **Clocks.** A device clock ahead of or behind the server, set back after writing, and the 30-day rule across that. A review on 2026-12-01 found four stamps made while a clock was ahead and trusted after it was corrected ([decision 0026](decisions/0026-stamps-from-a-clock-ahead.md)); look for any other stored time compared with `now`.
@@ -63,6 +63,7 @@ HOLDSEND_PG_URL=postgres://... npx vitest run --no-file-parallelism \
   packages/server/test/real-postgres.test.ts \
   packages/server/test/drafts-real-postgres.test.ts \
   packages/server/test/schema-locks-real-postgres.test.ts \
+  packages/server/test/transaction-real-postgres.test.ts \
   test/contracts-real-postgres.test.ts
 ```
 

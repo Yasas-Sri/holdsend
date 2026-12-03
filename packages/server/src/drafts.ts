@@ -187,8 +187,8 @@ function fromRow(r: DraftRow): DraftUpdate {
 /**
  * A Postgres draft log. Takes a transaction-scoped advisory lock per draft, so
  * two requests for one draft get distinct, increasing revisions in commit
- * order, and neither is lost. Needs the default READ COMMITTED level: at
- * REPEATABLE READ or SERIALIZABLE the snapshot is taken before the lock.
+ * order, and neither is lost. Needs READ COMMITTED (`pgPoolTransaction` sets
+ * it): at REPEATABLE READ or SERIALIZABLE the snapshot is taken before the lock.
  */
 export class PostgresDraftLog implements DraftLog<Queryable> {
   private readonly table: string;
