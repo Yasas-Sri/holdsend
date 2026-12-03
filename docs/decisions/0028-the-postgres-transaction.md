@@ -20,7 +20,12 @@ The server README says what an app's own `transaction` function must do, that `d
 
 Tests: `packages/server/test/pg-pool-transaction.test.ts` (fake pool, every run) and `packages/server/test/transaction-real-postgres.test.ts` (CI's `postgres` job). Eight fail on the code before this change, and the old code also crashes the test run with an unhandled `error` event.
 
+A second agent reviewed the fix against pg-pool's source (it removes its own listener when a client is checked out and adds it back on release, so there is no window without one) and on the real server. It found no code bug; its two doc corrections are in (PGlite and a `ROLLBACK` sent by `create`, below, and savepoints in upgrading.md).
+
 ## Not changed
+
+`pglite.transaction(fn)`, the advice for PGlite, does not notice a `COMMIT` that rolled back either, and neither does `pgPoolTransaction` when `create` itself sends `ROLLBACK` (Postgres then answers `COMMIT` with only a notice). With a key both are safe, because completion fails in an aborted or ended transaction; the README says so and tells apps to throw instead.
+
 
 An app's own `transaction` function at REPEATABLE READ can still turn a lost claim into a serialization error (`40001`) instead of `ClaimLostError`: the request answers `500` and the client's retry gets the stored answer. Mapping that error would hide real serialization failures, and READ COMMITTED is now required.
 

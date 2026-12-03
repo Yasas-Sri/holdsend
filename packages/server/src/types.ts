@@ -115,7 +115,8 @@ export interface IdempotencyStore<Tx = unknown> {
   claim(input: ClaimInput): Promise<ClaimOutcome>;
   /**
    * Runs `fn` in one database transaction. Commits if it resolves, rolls back if it throws.
-   * Rejects when the database rolled back instead of committing. For Postgres, runs at READ COMMITTED.
+   * Should reject when the database rolled back instead of committing; with a key, completion
+   * fails in such a transaction anyway. For Postgres, runs at READ COMMITTED.
    */
   transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
   /** Marks the record completed inside `tx`. Throws ClaimLostError if the claim is no longer held. */

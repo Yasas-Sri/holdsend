@@ -41,7 +41,8 @@ export interface PostgresStoreOptions extends StoreOptions {
   /**
    * Runs `fn` inside one transaction and passes the transaction's client.
    * For node-postgres use `pgPoolTransaction(pool)`; for PGlite pass
-   * `(fn) => pglite.transaction(fn)`.
+   * `(fn) => pglite.transaction(fn)`, which does not notice a COMMIT that
+   * rolled back (use `requireKey`, so completion fails in that case).
    */
   transaction: <T>(fn: (tx: Queryable) => Promise<T>) => Promise<T>;
   /** Table name. Letters, digits and underscores, optionally schema-qualified. Default "holdsend_idempotency". */
