@@ -127,6 +127,31 @@ describe("startAutoFlush", () => {
     flusher.stop();
   });
 
+  it("sends at once when the connection comes back, even an item whose backoff grew while nothing got through", async () => {
+    vi.useFakeTimers();
+    let online = false;
+    const sends: string[] = [];
+    // A few minutes of no answers left this item waiting out the longest default backoff.
+    const outbox = new Outbox<{ text: string }>({
+      store: new MemoryStore([
+        { key: "sos-key-0001", kind: "emergency", payload: { text: "need help" }, writtenAt: Date.now(), state: "waiting", attempts: 0, touched: true, lastAttempt: "no_answer", noAnswerSince: Date.now() - 240_000, failures: 7, retryAt: Date.now() + 300_000 },
+      ]),
+      policy: { claimRenewMs: 0 },
+      send: async (item) => {
+        sends.push(item.payload.text);
+        return { type: "sent" };
+      },
+    });
+    const target = new EventTarget();
+    const flusher = startAutoFlush(outbox, { target, isOnline: () => online, lock: new SenderLock({ webLocks: null, leaseStorage: null }) });
+
+    online = true;
+    target.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sends).toEqual(["need help"]);
+    flusher.stop();
+  });
+
   it("stops cleanly", async () => {
     vi.useFakeTimers();
     const send = vi.fn(async () => ({ type: "sent" as const }));

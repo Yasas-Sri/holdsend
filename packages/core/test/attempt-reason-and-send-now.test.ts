@@ -138,3 +138,29 @@ describe("sendNow()", () => {
     expect((await outbox.list()).map((e) => e.status).sort()).toEqual(["needs_confirmation", "waiting"]);
   });
 });
+
+describe("reconnected()", () => {
+  // Waiting out the longest default backoff, as after a few minutes of no answers.
+  const backingOff = (key: string, lastAttempt: "no_answer" | "server_busy", owner: string): OutboxItem => ({
+    key, kind: "post", payload: { text: key }, writtenAt: T0, state: "waiting", attempts: lastAttempt === "no_answer" ? 0 : 1, touched: true,
+    lastAttempt, failures: 7, retryAt: T0 + 300_000, owner,
+    ...(lastAttempt === "no_answer" ? { noAnswerSince: T0 - 240_000 } : {}),
+  });
+
+  it("makes items whose last attempt got no answer due at once, and leaves the server's backoff alone", async () => {
+    const server = new FakeServer();
+    const store = new MemoryStore([backingOff("no-answer-a", "no_answer", "a"), backingOff("busy-server-a", "server_busy", "a"), backingOff("no-answer-b", "no_answer", "b")]);
+    const outbox = new Outbox({ store, send: server.sender(), now: () => T0 + 1000, policy: { claimRenewMs: 0 } });
+
+    // Before: the connection is back, but a flush waits out the backoff.
+    expect(await outbox.flush("a")).toMatchObject({ sent: 0 });
+
+    await outbox.reconnected("a");
+    expect(await outbox.flush("a")).toMatchObject({ sent: 1 });
+    expect(server.created).toHaveLength(1);
+    const left = await store.read();
+    // The server said it was busy: that still holds. Another person's item is not touched.
+    expect(left.find((i) => i.key === "busy-server-a")?.retryAt).toBe(T0 + 300_000);
+    expect(left.find((i) => i.key === "no-answer-b")?.retryAt).toBe(T0 + 300_000);
+  });
+});

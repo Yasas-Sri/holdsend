@@ -55,7 +55,13 @@ export function startNativeAutoFlush<P>(outbox: Outbox<P>, options: NativeAutoFl
       options.onConnectivityChange((isConnected) => {
         const cameBack = isConnected && !connected;
         connected = isConnected;
-        if (cameBack) scheduler.kick();
+        // Backoff set while the network was down says nothing now: make those items due, then send.
+        if (cameBack) {
+          void outbox
+            .reconnected(options.owner)
+            .catch(() => undefined)
+            .then(() => scheduler.kick());
+        }
       }),
     );
   }

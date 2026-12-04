@@ -114,6 +114,7 @@ class Outbox<P = unknown> {
     isDurable(): Promise<boolean>;
     subscribe(listener: () => void): () => void;
     sendNow(owner?: string): Promise<FlushReport>;
+    reconnected(owner?: string): Promise<void>;
     flush(owner?: string): Promise<FlushReport>;
 }
 

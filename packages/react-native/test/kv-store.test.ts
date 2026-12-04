@@ -165,6 +165,42 @@ describe("startNativeAutoFlush", () => {
   });
 });
 
+describe("startNativeAutoFlush on reconnect", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("sends at once when connectivity returns, even an item whose backoff grew while nothing got through", async () => {
+    vi.useFakeTimers();
+    const sends: string[] = [];
+    const store = new KeyValueStore<Payload>(fromMmkv(fakeMmkv()));
+    // A few minutes of no answers left this item waiting out the longest default backoff.
+    await store.update((items) => {
+      items.push({ ...item("sos-key-0001"), writtenAt: Date.now(), touched: true, lastAttempt: "no_answer", noAnswerSince: Date.now() - 240_000, failures: 7, retryAt: Date.now() + 300_000 });
+    });
+    const outbox = new Outbox<Payload>({
+      store,
+      policy: { claimRenewMs: 0 },
+      send: async (i) => {
+        sends.push(i.payload.text);
+        return { type: "sent" };
+      },
+    });
+    let connectivity!: (connected: boolean) => void;
+    const flusher = startNativeAutoFlush(outbox, {
+      onConnectivityChange: (cb) => {
+        connectivity = cb;
+        return () => undefined;
+      },
+    });
+    connectivity(false);
+    connectivity(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sends).toEqual(["sos-key-0001"]);
+    flusher.stop();
+  });
+});
+
 describe("audit 11: a queue too large for Android's AsyncStorage", () => {
   it("is refused before writing, and everything already queued stays usable", async () => {
     const { OutboxTooLargeError } = await import("../src/index.js");

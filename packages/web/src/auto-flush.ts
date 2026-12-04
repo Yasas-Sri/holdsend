@@ -49,7 +49,13 @@ export function startAutoFlush<P>(outbox: Outbox<P>, options: AutoFlushOptions =
     ...(options.onError ? { onError: options.onError } : {}),
   });
 
-  const onOnline = () => scheduler.kick();
+  // Backoff set while the network was down says nothing now: make those items due, then send.
+  const onOnline = () => {
+    void outbox
+      .reconnected(options.owner)
+      .catch(() => undefined)
+      .then(() => scheduler.kick());
+  };
   const onVisible = () => {
     if (target.document?.visibilityState === "visible") scheduler.kick();
   };

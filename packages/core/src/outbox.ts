@@ -245,10 +245,28 @@ export class Outbox<P = unknown> {
    * confirmation) still wait for `retry()` or `approve()`.
    */
   async sendNow(owner?: string): Promise<FlushReport> {
-    await this.store.update((items) => {
-      for (const i of items) if (i.state === "waiting" && (owner === undefined || i.owner === owner)) delete i.retryAt;
-    });
+    await this.due(owner);
     return this.flush(owner);
+  }
+
+  /**
+   * The connection came back. Items whose last attempt got no answer are due
+   * again at once: their backoff was set while the network was down, and
+   * says nothing about the server. Items the server answered (busy, 5xx,
+   * 429) keep their backoff. Sends nothing itself; flush (or kick
+   * auto-flush) afterwards. The auto-flush helpers call it on reconnect.
+   */
+  reconnected(owner?: string): Promise<void> {
+    return this.due(owner, true);
+  }
+
+  /** Clears the backoff of waiting items (for `owner`), or only of those with no answer. */
+  private async due(owner: string | undefined, noAnswerOnly?: boolean): Promise<void> {
+    await this.store.update((items) => {
+      for (const i of items) {
+        if (i.state === "waiting" && (owner === undefined || i.owner === owner) && (!noAnswerOnly || i.noAnswerSince !== undefined)) delete i.retryAt;
+      }
+    });
   }
 
   /**

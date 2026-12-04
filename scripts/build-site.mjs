@@ -83,6 +83,7 @@ export const PAGES = [
       ["0027 Storage that fails or lies", "docs/decisions/0027-storage-that-fails.md"],
       ["0028 The Postgres transaction", "docs/decisions/0028-the-postgres-transaction.md"],
       ["0029 Offline in the middle of a flush", "docs/decisions/0029-offline-in-the-middle-of-a-flush.md"],
+      ["0030 A reconnect makes items with no answer due again", "docs/decisions/0030-reconnect-clears-no-answer-backoff.md"],
       ["0031 A pause is not silence", "docs/decisions/0031-a-pause-is-not-silence.md"],
     ],
   ],
