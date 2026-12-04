@@ -25,6 +25,8 @@ if (!(await store.isDurable())) showWarning("Drafts are kept only while this tab
 
 const outbox = new Outbox({
   store,
+  // Stop a flush when the connection drops, instead of trying (and failing) every item left in it.
+  isOnline: () => navigator.onLine !== false,
   async send(item, { headers, signal }) {
     const res = await fetch("/api/posts", {
       method: "POST",

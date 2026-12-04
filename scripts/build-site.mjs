@@ -82,6 +82,7 @@ export const PAGES = [
       ["0026 Stamps from a clock that was ahead", "docs/decisions/0026-stamps-from-a-clock-ahead.md"],
       ["0027 Storage that fails or lies", "docs/decisions/0027-storage-that-fails.md"],
       ["0028 The Postgres transaction", "docs/decisions/0028-the-postgres-transaction.md"],
+      ["0029 Offline in the middle of a flush", "docs/decisions/0029-offline-in-the-middle-of-a-flush.md"],
     ],
   ],
   [

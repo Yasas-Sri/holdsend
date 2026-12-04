@@ -43,6 +43,8 @@ const flusher = startNativeAutoFlush(outbox, {
 });
 ```
 
+Give the outbox an `isOnline` too (for example a flag kept by the same NetInfo listener). Without one, a flush that loses the connection partway tries every item left in it; each fails with no answer and waits out its retry delay. With one, the flush stops, the items it did not reach are untouched, and they go as soon as the connection is back.
+
 A `2xx` marks the item sent, so it must come from your server. `fetch` follows redirects by default, and a redirect to a sign-in or Wi-Fi login page ends in a `200` that would mark the item sent though your server never saw it. `redirect: "error"` stops that where `fetch` supports it. React Native's `fetch` may follow redirects whatever this option says, so also serve the outbox's endpoints without redirects (answer an expired login with `401`, not a redirect) and use HTTPS. See [protocol.md](../../docs/protocol.md#redirects).
 
 ## Size limit

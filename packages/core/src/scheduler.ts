@@ -10,8 +10,10 @@
  * - A pass that found items held by another sender schedules one more pass
  *   for when that sender's claim would go stale, so an app killed mid-send
  *   in another tab never leaves an item stuck as "sending".
- * - While offline, nothing is scheduled; the platform's reconnect signal
- *   calls `kick()`.
+ * - A pass that stopped because the outbox saw the device go offline is
+ *   also followed on the backoff; while this scheduler's own `isOnline`
+ *   says offline, those passes do nothing and the platform's reconnect
+ *   signal calls `kick()`.
  *
  * Platform packages wire their own signals to it (browser events, NetInfo,
  * AppState) and supply the lock.
@@ -91,7 +93,10 @@ export function createFlushScheduler(options: SchedulerOptions): FlushScheduler 
     try {
       const report = await options.flush();
       options.onReport?.(report);
-      if (report === "skipped" || report.retry + report.busy > 0) later();
+      // Items left behind by an outbox that saw the device go offline also
+      // count: its isOnline can differ from this one, and if this one never
+      // saw the connection drop, no reconnect will kick a pass.
+      if (report === "skipped" || report.retry + report.busy > 0 || report.deferredOffline) later();
       else {
         step = 0;
         // Items held by another sender: look again when its claim would go
