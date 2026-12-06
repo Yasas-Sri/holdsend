@@ -2,7 +2,7 @@
 
 The project's working memory. Every work session reads this first and updates it last.
 
-Last updated: 2026-12-05 (review of outside pull request #116 for issue #110)
+Last updated: 2026-12-06 (#116 unchanged; save-skip measured and held for the core budget)
 
 ## Done
 
@@ -88,7 +88,7 @@ The four gates to 1.0 are in [production.md](production.md#what-10-needs-before-
 
 1. Real phones for the SMS links (the emulator job for the background task is done, decision 0016): the [SMS link check](tools/sms-check.html) page is on the docs site (2026-11-15); the project lead runs it on an iPhone and an Android phone and pastes the result.
 2. Release 0.3.0 (project lead's approvals in GitHub and npm), then the final audit by reviewers who did not write the code (brief ready: [final-audit.md](final-audit.md)), then 1.0.0 after the project lead's go-ahead and two approvals.
-3. Issue #110: the reporter opened [#116](https://github.com/zyakuhq/holdsend/pull/116) on 2026-12-04 (review below, under open questions). It must not merge without decision 0029's open point. Once the contributor updates it and the project lead approves its CI runs, review again and merge if every job is green. If it stalls past 2026-12-10, fix both ourselves with credit.
+3. Issue #110: the reporter opened [#116](https://github.com/zyakuhq/holdsend/pull/116) on 2026-12-04 (review below, under open questions). It must not merge without decision 0029's open point. Once the contributor updates it and the project lead approves its CI runs, review again and merge if every job is green. If it stalls past 2026-12-10, fix both ourselves with credit. On 2026-12-06 #116 was unchanged (head `440fabd`); the contributor's question on #110 from 2026-12-05 is still unanswered.
 4. At least one app outside this repository on a release (Show HN, after the project lead's yes, is the way to find one).
 
 ## After that
@@ -126,7 +126,7 @@ The four gates to 1.0 are in [production.md](production.md#what-10-needs-before-
 - Branch `drafts-api-before-0.3` is a copy of #104 pushed by mistake (the session cannot delete it); it can be deleted.
 - Branch `fix/approve-clears-last-attempt` is an unmerged earlier copy of #86 whose commit message fails the message check; it can be deleted.
 - Pre-audit reviews done for answers from the server (0024), JSON round trips (0023), clocks (0026), storage (0027), the Postgres transaction (0028) and offline in the middle of a flush (0029). Every "look hardest" area of the audit brief now has one.
-- Possible later improvement (0029): when the scheduler says online but the outbox says offline, a pass runs about once a minute and saves the queue though nothing changed; skipping a save that changes nothing would remove that.
+- Possible later improvement (0029): when the scheduler says online but the outbox says offline, a pass runs about once a minute and saves the queue though nothing changed; skipping a save that changes nothing would remove that. Measured 2026-12-06: the same idle save happens on every pass that sends nothing (all items waiting), so it is worth doing for low-end phones. The smallest form (read the queue; call `update` only when a sent item needs pruning) costs 32 bytes of the core's 73 left. #116 takes 36 and the decision 0029 fix needs room too, so it waits until #110 and that fix are merged; then measure again.
 - Local real-Postgres runs: the session container has Postgres 16 (`service postgresql start`, then set a password and create a database). The clone is shallow; run `git fetch --unshallow` before `npm run check`, or the commit email check reports its listed exception as stale.
 - A push on 2026-12-03 reported Dependabot alert 32; the session token cannot read Dependabot alerts (403). On 2026-12-04 a push reported 1 critical and 2 high; `npm audit` showed `cross-spawn` and `ws` (dev tooling), fixed in #114. Project lead: please check the Dependabot page shows only the three moderate `minimatch` ones now.
 - The never-twice soak at 3000 runs needs `--testTimeout=600000` (the default 30 s is too short for the slow-store case).
