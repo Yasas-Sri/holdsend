@@ -2,10 +2,11 @@
 
 The project's working memory. Every work session reads this first and updates it last.
 
-Last updated: 2026-12-06 (#116 unchanged; save-skip measured and held for the core budget)
+Last updated: 2026-12-07 (docs checked against the code before 0.3.0, #119; #116 unchanged)
 
 ## Done
 
+- Docs claims checked before 0.3.0 (2026-12-07, [#119](https://github.com/zyakuhq/holdsend/pull/119)): a separate agent read the package READMEs, the changelog's Unreleased section and upgrading.md against the code. It found five mismatches and no broken links or samples that fail to type-check. Fixed: the changelog summary now counts two breaking changes and six behaviour changes; the `AttemptReason` export is listed; the `deferredOffline` note is moved to its case; the web README covers `createWebStore` keeping a full IndexedDB store; the `requireKey` default no longer says 0.1. Docs only. When 0.3.0 ships, every README's "0.2 is the current release line" must change too.
 - Offline in the middle of a flush (2026-12-04, [#113](https://github.com/zyakuhq/holdsend/pull/113), [decision 0029](decisions/0029-offline-in-the-middle-of-a-flush.md)): the last pre-audit review. No path that loses or doubles an item. Fixed: `createFlushScheduler` now follows a `deferredOffline` pass on its backoff; before, when only the outbox's `isOnline` saw the drop and nothing else waited on a timer, items waited for the next `kick()` (test fails on the old code). Web and React Native READMEs now show passing `isOnline` to the `Outbox`. Recorded, not fixed: time offline counts toward `giveUpAfterMs` (an item with no answer before a day offline goes stuck `unreachable` on its first failed try after reconnecting); fix it together with issue #110. Reviewed by a second agent: no code bug, its wording fixes are in. Core 5,303 of 5,376 bytes.
 - Dev dependency advisories (2026-12-04, [#114](https://github.com/zyakuhq/holdsend/pull/114)): `npm audit fix` cleared the critical (`cross-spawn`) and high (`ws`) advisories and `node-forge`, all in dev or example tooling; published packages have no third-party dependencies. Three moderate `minimatch` under Expo remain.
 
@@ -88,7 +89,7 @@ The four gates to 1.0 are in [production.md](production.md#what-10-needs-before-
 
 1. Real phones for the SMS links (the emulator job for the background task is done, decision 0016): the [SMS link check](tools/sms-check.html) page is on the docs site (2026-11-15); the project lead runs it on an iPhone and an Android phone and pastes the result.
 2. Release 0.3.0 (project lead's approvals in GitHub and npm), then the final audit by reviewers who did not write the code (brief ready: [final-audit.md](final-audit.md)), then 1.0.0 after the project lead's go-ahead and two approvals.
-3. Issue #110: the reporter opened [#116](https://github.com/zyakuhq/holdsend/pull/116) on 2026-12-04 (review below, under open questions). It must not merge without decision 0029's open point. Once the contributor updates it and the project lead approves its CI runs, review again and merge if every job is green. If it stalls past 2026-12-10, fix both ourselves with credit. On 2026-12-06 #116 was unchanged (head `440fabd`); the contributor's question on #110 from 2026-12-05 is still unanswered.
+3. Issue #110: the reporter opened [#116](https://github.com/zyakuhq/holdsend/pull/116) on 2026-12-04 (review below, under open questions). It must not merge without decision 0029's open point. Once the contributor updates it and the project lead approves its CI runs, review again and merge if every job is green. If it stalls past 2026-12-10, fix both ourselves with credit. On 2026-12-07 #116 was still unchanged (head `440fabd`); the contributor's question on #110 from 2026-12-05 is still unanswered.
 4. At least one app outside this repository on a release (Show HN, after the project lead's yes, is the way to find one).
 
 ## After that
