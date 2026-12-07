@@ -36,10 +36,10 @@ These do not change any type, so TypeScript will not point at them.
 - **`postgresSchema()` (`@holdsend/server`) must be sent whole.** The text now holds a `DO` block. If you or a migration tool split it on `;` and send one statement at a time, the split pieces fail. Send the whole string in one `query()` call, or copy it into one migration file. In return, running it at startup no longer locks the table when the column and indexes already exist, and two instances that start at once wait for each other instead of one failing. [Decision 0019](decisions/0019-schema-without-boot-locks.md).
 - **`onBackgroundSync` (`@holdsend/web`) also rejects when the device went offline before or during the flush** and sendable items were left. In 0.2 that flush counted as done, so the browser dropped the sync and the items waited for the app's next flush. Now the browser may wake the service worker again, a few times at most. If your worker logs or reports a rejected sync as an error, expect more of them on bad connections. [Decision 0018](decisions/0018-offline-mid-flush.md).
 - **`runBackgroundFlush` (`@holdsend/react-native`) returns `waiting` with `retryLater: true`** in the same case, including when the outbox was already offline at the start (0.2 said `done`). If you map the outcome to your background task library's result, check what you do with `waiting`.
+- `FlushReport` has a new optional field, `deferredOffline: true`, set when the device went offline before or during the flush and sendable items were left. If your own code decides whether work remains from a flush report, read it too.
 - **`createWebStore` (`@holdsend/web`) keeps the IndexedDB store when the disk is full but items are waiting in it.** In 0.2 it fell back to an empty memory store and hid them, and called `onFallback`; now `onFallback` is not called in that case. Its `isDurable()` is false, the waiting items are shown and can be removed, and sending them or writing new ones fails until there is room; show that error to the person.
 - **`KeyValueStore` (`@holdsend/react-native`) refuses a settle that would grow the queue past a fifth over `maxBytes`** (1.8 MB by default) with `OutboxTooLargeError`, where 0.2 wrote it. Claims for sending are always written, so a full queue still drains; the refused attempt is taken over later with the same key. `lastError.message` is cut to 500 characters. Decision 0027.
 - **`pgPoolTransaction` (`@holdsend/server`) always runs at READ COMMITTED and rejects a `COMMIT` that rolled back.** If your database or role default is REPEATABLE READ or SERIALIZABLE, transactions through it no longer use that default. If your `create` catches a failed statement and carries on, the request now fails (the write was never saved, though 0.2 answered as if it was); rethrow the error, or wrap the optional statement in a savepoint (`SAVEPOINT` and `ROLLBACK TO SAVEPOINT`). Decision 0028.
-- `FlushReport` has a new optional field, `deferredOffline: true`, for that case. If your own code decides whether work remains from a flush report, read it too.
 
 ### May change (old code keeps working)
 
@@ -49,7 +49,7 @@ These do not change any type, so TypeScript will not point at them.
 
 - `item.lastAttempt` says why an item that left the device has no confirmed outcome yet (`no_answer`, `server_busy`, `refused`). If you wrote your own `Store`, save and return it unchanged, like the other fields the library keeps ([stored item format](protocol.md#the-stored-item-format)).
 - `outbox.sendNow(owner)` for a "Send now" button.
-- `PoolLike` (`@holdsend/server`) and `Unsubscribe` (`@holdsend/react-native`) are exported, so you can name them.
+- `PoolLike` (`@holdsend/server`), `Unsubscribe` (`@holdsend/react-native`) and `AttemptReason` (`@holdsend/core`, the type of `item.lastAttempt`) are exported, so you can name them.
 
 Saved queues need no migration: 0.3 reads items stored by 0.2.
 

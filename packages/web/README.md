@@ -9,7 +9,7 @@ ESM only. Load it with `import` on Node 20 or later, in browsers and in React Na
 ## What is in it
 
 - **`IndexedDbStore`**: the outbox kept in IndexedDB, so it survives closing the tab, a crash or a reload. Every change is one readwrite transaction, which IndexedDB runs one at a time across all tabs, so two tabs can never overwrite each other. If the browser closes the connection (iOS Safari does after backgrounding), the store reopens it.
-- **`createWebStore()`**: IndexedDB when it works (after one retry), otherwise an in-memory store that reports `isDurable() === false`, so you can tell the person their draft only lasts while the tab is open. Pass `onFallback` to log why. Two limits no page can detect: a private window usually reports `true` (its storage lasts until the window closes), and Safari may clear a site's storage after about a week without a visit.
+- **`createWebStore()`**: IndexedDB when it works (after one retry), otherwise an in-memory store that reports `isDurable() === false`, so you can tell the person their draft only lasts while the tab is open. One exception: when the disk is full and items are already waiting in IndexedDB, it keeps that store so they stay visible; `isDurable()` is false there too, but new writes and sends fail until there is room, so show the error from `add()` instead of the tab warning. Pass `onFallback` to log why. Two limits no page can detect: a private window usually reports `true` (its storage lasts until the window closes), and Safari may clear a site's storage after about a week without a visit.
 - **`SenderLock`**: one tab sends at a time (Web Locks, with a localStorage lease for older Safari). Correctness does not depend on it; it avoids sending the same request from two tabs.
 - **`startAutoFlush()`**: sends when the connection comes back or the tab becomes visible, and backs off while items keep failing. With more than one outbox on a page, give each its own lock: `startAutoFlush(outbox, { lock: new SenderLock({ name: "my-outbox-sender" }) })`.
 - **`requestBackgroundSync()` / `onBackgroundSync()`**: sending after the tab closes, where the browser supports it.
@@ -21,7 +21,8 @@ import { Outbox, classifyResponse } from "@holdsend/core";
 import { createWebStore, startAutoFlush } from "@holdsend/web";
 
 const store = await createWebStore({ name: "my-app-outbox" });
-if (!(await store.isDurable())) showWarning("Drafts are kept only while this tab stays open.");
+// Not durable: memory only, or a full disk with items still waiting (then add() fails).
+if (!(await store.isDurable())) showWarning("Drafts may not be saved on this device.");
 
 const outbox = new Outbox({
   store,
