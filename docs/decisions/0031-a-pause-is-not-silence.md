@@ -10,7 +10,7 @@ Decision 0029 asked for two things at once: time when nothing tried to send must
 
 ## What was tried
 
-Prototyped on 2026-12-08 on a local branch (not merged), with the existing core tests and four new scenarios.
+Prototyped on 2026-12-08 on a local branch (not merged), with the existing core tests and four new scenarios. A separate agent reviewed the design and the prototype the same day; its findings are folded in below.
 
 1. **Count a gap between two silent attempts only up to the longest retry delay (5 minutes by default).** Fixes the pause, but three existing tests fail: a sender that tries once an hour (an Android background task, a page opened now and then) would count 5 minutes per hour, so a wrong address took about twelve days to show as `"unreachable"`. Rejected: it breaks the second half of decision 0029's ask.
 2. **Count a gap only up to `giveUpAfterMs / 8` (3 hours by default).** All 193 existing core tests pass. Chosen.
@@ -19,8 +19,10 @@ The two approaches decision 0029 had already rejected (moving `noAnswerSince` by
 
 ## Choice
 
-- A new bookkeeping field on the stored item, `noAnswerAt`: when the last attempt with no answer ended. Set together with `noAnswerSince`, cleared wherever it is cleared (any answer, `retry()`, `approve()`).
-- In `claim()`, before the attempt starts: `idle = now - noAnswerAt - giveUpAfterMs / 8`. When `idle > 0`, `noAnswerSince` moves later by `idle`. The start of the attempt is known exactly there, so claim renewals and `retryAt` being cleared (by `sendNow` or #116) do not matter.
+- A new bookkeeping field on the stored item, `noAnswerAt`: when the last attempt with no answer ended. Set by every settle with no answer (`noAnswerSince` is set only by the first), cleared wherever `noAnswerSince` is cleared (any answer, `retry()`, `approve()`).
+- In `claim()`, before the attempt starts: `idle = now - noAnswerAt - giveUpAfterMs / 8`. When `idle > 0` and `noAnswerSince >= 0`, both `noAnswerSince` and `noAnswerAt` move later by `idle`. The start of the attempt is known exactly there, so claim renewals and `retryAt` being cleared (by `sendNow` or #116) do not matter.
+  - Moving both keeps `noAnswerSince <= noAnswerAt <= now - giveUpAfterMs / 8`. Moving only `noAnswerSince` (the first prototype) shifted twice when a dead sender's claim was taken over: `noAnswerSince` passed now, `settle` reset it to now, and an app killed mid-attempt again and again never reached `"unreachable"`.
+  - The `noAnswerSince >= 0` guard covers a `noAnswerAt` without a `noAnswerSince` (after rolling back to an older version, which clears one field and keeps the one it does not know). Without it, `undefined + idle` is NaN, a JSON store saves `null`, and the item counts as silent since 1970 and goes stuck at once.
 - Items stored before the change have `noAnswerSince` and no `noAnswerAt`; they keep today's behaviour until their next answer or silent attempt.
 - No new policy field. The pause limit follows `giveUpAfterMs`, so an app that sets a shorter give-up time also gets a shorter pause limit.
 
@@ -36,16 +38,16 @@ What it does, measured on the prototype with the default policy:
 Limits, said plainly:
 
 - A pause shorter than 3 hours still counts in full. An item silent for 23 hours while trying, then offline for 2 hours, still gives up on its first silent attempt after reconnecting. It had been tried for most of a day, so that is accepted.
-- A sender whose tries are more than 3 hours apart reaches `"unreachable"` later than `giveUpAfterMs` says, at worst about `giveUpAfterMs` x (gap / 3 hours). The `giveUpAfterMs` doc comment must say "counted while something tries to send".
+- A sender whose tries are more than 3 hours apart reaches `"unreachable"` later than `giveUpAfterMs` says: after about `giveUpAfterMs` x (gap / 3 hours), so tries every 6 hours give up after about 48 hours. The `giveUpAfterMs` doc comment must say "counted while something tries to send".
 - Never-twice and never-lost do not depend on this: it changes only when an item is shown as stuck, and a stuck item keeps its key and stays until a person acts.
 
 ## Cost
 
-Core grows 42 bytes (5,303 to 5,345 of 5,376). #116 adds 36 bytes, so both together are about 5 bytes over the budget of decision 0014, and the save-skip idea of decision 0029 (32 bytes) waits behind them. The implementing pull request either finds the bytes in the core or raises the budget in its own decision record; it must not drop the fix to fit.
+Core grows 53 bytes with both review fixes (5,303 to 5,356 of 5,376). #116 adds 36 bytes, so both together are about 16 bytes over the budget of decision 0014, and the save-skip idea of decision 0029 (32 bytes) waits behind them. The implementing pull request either finds the bytes in the core or raises the budget in its own decision record; it must not drop the fix to fit.
 
 ## What the implementing pull request adds
 
-- `noAnswerAt` in `OutboxItem` (types.ts) and in protocol.md's table of library bookkeeping fields, which carries the stored-format promise for 1.x.
-- Tests that fail on today's code: the two-day pause; silence before and after a pause; and the existing hourly test still giving up. Plus one where a sender's claim is taken over after it died, to show the dead attempt's time does not break the count.
-- The `giveUpAfterMs` doc comment and a CHANGELOG line under behaviour changes.
+- `noAnswerAt` in `OutboxItem` (types.ts), in `api/core.api.txt` (`npm run api`), in protocol.md's table of library bookkeeping fields (which carries the stored-format promise for 1.x), and in `fullItem()` of `test/store-contract.ts`, so custom stores are checked to keep it.
+- Tests that fail on today's code: the two-day pause; silence before and after a pause; and the existing hourly test still giving up. Plus: a dead sender's claim taken over (the count must not shift twice), a `noAnswerAt` with no `noAnswerSince` (must not go stuck), and one `EmergencyOutbox` test (a tap after a pause joins the waiting message).
+- Wording "counted while something tries to send" in the `giveUpAfterMs` and `"unreachable"` doc comments (types.ts) and in protocol.md's redirect note ("waits 24 hours"); a CHANGELOG line under behaviour changes; remove "not fixed yet" from the CHANGELOG and docs/final-audit.md.
 - A review by a separate agent before merge, as for every change to `settle` and `claim`.
