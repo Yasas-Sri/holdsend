@@ -75,7 +75,7 @@ The error code is read from a JSON body field `code`. Clients pass it to `classi
 
 React Native's `fetch` may follow redirects whatever `redirect` says, so there the last two points are what protect the item.
 
-A redirect that is part of your setup (http to https, another host, a trailing slash) used to deliver the item and now never does: each try throws, which counts as no answer, so the item waits until `giveUpAfterMs` (24 hours by default) and is then stuck as `"unreachable"`. Point `send()` at the final URL.
+A redirect that is part of your setup (http to https, another host, a trailing slash) used to deliver the item and now never does: each try throws, which counts as no answer, so the item waits until `giveUpAfterMs` (24 hours by default, counted while something tries to send) and is then stuck as `"unreachable"`. Point `send()` at the final URL.
 
 ## Browsers
 
@@ -108,7 +108,7 @@ What a `Store` keeps on the device is a JSON array of `OutboxItem` objects (see 
 | `key`, `kind`, `payload`, `owner`, `writtenAt` | the app, through `add()` | What to send, for whom, and when it was written. `payload` is plain JSON. |
 | `held`, `askBy` | the app, through `add()` options | The item waits for a person, or asks after a time. |
 | `state`, `attempts`, `stuckReason`, `lastError`, `lastAttempt`, `sentAt`, `approvedAt`, `retryAt` | the library | Where the item is and why. Read them; do not write them. |
-| `touched`, `claimedAt`, `claimToken`, `failures`, `noAnswerSince`, `timeouts` | the library | Bookkeeping for claims, retries and timeouts. Never set or change them. |
+| `touched`, `claimedAt`, `claimToken`, `failures`, `noAnswerSince`, `noAnswerAt`, `timeouts` | the library | Bookkeeping for claims, retries and timeouts. Never set or change them. |
 
 ### Why the last attempt did not finish
 

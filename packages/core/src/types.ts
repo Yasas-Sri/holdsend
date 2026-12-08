@@ -44,7 +44,8 @@ export type StuckReason =
   /** The server refused the request itself (validation, size, policy). */
   | "refused"
   /**
-   * No answer at all for longer than policy.giveUpAfterMs: something keeps
+   * No answer at all for longer than policy.giveUpAfterMs, counted while
+   * something tries to send (decision 0031): something keeps
    * failing before the server answers (an app bug, a blocked request, a
    * wrong address). Shown to the person instead of retrying silently.
    */
@@ -124,6 +125,8 @@ export interface OutboxItem<P = unknown> {
   failures?: number;
   /** When the current run of attempts with no answer began. Cleared by any answer. Kept by the library: store it unchanged. */
   noAnswerSince?: number;
+  /** When the last attempt with no answer ended (moved later with noAnswerSince after a pause). Cleared by any answer. Kept by the library: store it unchanged. */
+  noAnswerAt?: number;
   /** Attempts abandoned at the timeout in a row; each doubles the next timeout. Kept by the library: store it unchanged. */
   timeouts?: number;
 }
@@ -165,8 +168,10 @@ export interface Policy {
   retryDelaysMs: readonly number[];
   /**
    * Attempts with no answer do not use up `maxAttempts` (they say nothing
-   * about the request). But if nothing has answered for this long, the item
-   * becomes stuck ("unreachable") so a person sees it. Default 24 hours.
+   * about the request). But if nothing has answered for this long, counted
+   * while something tries to send (of a pause between attempts, at most an
+   * eighth of this counts), the item becomes stuck ("unreachable") so a
+   * person sees it. Default 24 hours.
    */
   giveUpAfterMs: number;
 }

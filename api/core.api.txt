@@ -146,6 +146,7 @@ interface OutboxItem<P = unknown> {
     retryAt?: number;
     failures?: number;
     noAnswerSince?: number;
+    noAnswerAt?: number;
     timeouts?: number;
 }
 

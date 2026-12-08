@@ -12,7 +12,13 @@ An attempt with no answer sets the item's backoff, which grows to 300 s while th
 
 Rejected: calling `sendNow()` on reconnect, which also clears the backoff a busy server asked for.
 
-Core grew by 36 bytes gzipped (5,336 of 5,376, decision 0014).
+## With decision 0031
+
+Making items due at once on reconnect makes decision 0029's open point more likely: after a day offline, the first try comes in the first seconds of a connection, when no answer is most likely, and the item went stuck `"unreachable"` at once. The same pull request implements [decision 0031](0031-a-pause-is-not-silence.md) (a pause is not silence) for it.
+
+## Size
+
+`reconnected()` adds 36 bytes gzipped and decision 0031 adds 50: the core is 5,389 bytes, 13 over the 5,376 of decision 0014. Decision 0031 says the fix must not be dropped to fit. Finding 13 bytes would mean rewriting unrelated core code in this pull request, so the budget moves to 5,400 bytes (`scripts/size-check.mjs`). The save-skip idea of decision 0029 (about 32 bytes) will need its own room.
 
 ## Limits
 

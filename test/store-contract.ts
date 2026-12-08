@@ -76,6 +76,7 @@ export function fullItem(key: string): OutboxItem<Payload> {
     retryAt: 1_700_000_300_000,
     failures: 2,
     noAnswerSince: 1_700_000_090_000,
+    noAnswerAt: 1_700_000_095_000,
     timeouts: 1,
   };
 }

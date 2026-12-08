@@ -112,6 +112,14 @@ export function claim<P>(
   if (!item || !isSendable(item, now, policy, owner)) return null;
   // Taking over a claim nobody renewed: its sender died mid-send, with no answer.
   if (item.state === "sending") item.lastAttempt = "no_answer";
+  // A pause is not silence (decision 0031): of a gap since the last attempt
+  // with no answer (offline, app closed), at most giveUpAfterMs / 8 counts.
+  // Both stamps move, so a takeover of a dead sender's claim cannot shift twice.
+  const idle = now - item.noAnswerAt! - policy.giveUpAfterMs / 8;
+  if (idle > 0 && item.noAnswerSince! >= 0) {
+    item.noAnswerSince! += idle;
+    item.noAnswerAt! += idle;
+  }
   item.state = "sending";
   item.claimedAt = now;
   item.claimToken = token;
@@ -158,7 +166,10 @@ export function settle(items: OutboxItem[], key: string, token: string, outcome:
   // Cut long messages (a proxy's whole error page): every stored byte is rewritten on each save.
   if (outcome.error) item.lastError = { ...outcome.error, message: String(outcome.error.message ?? "").slice(0, 500).replace(/[\ud800-\udbff]$/, "") };
   const answered = !(outcome.type === "retry" && outcome.noAnswer);
-  if (answered) delete item.noAnswerSince;
+  if (answered) {
+    delete item.noAnswerSince;
+    delete item.noAnswerAt;
+  }
   if (!(outcome.type === "retry" && outcome.timedOut)) delete item.timeouts;
 
   switch (outcome.type) {
@@ -183,6 +194,7 @@ export function settle(items: OutboxItem[], key: string, token: string, outcome:
         // A start stamped while the clock was ahead would put off giving up
         // by as long as the clock was wrong; restart the count from now.
         const since = item.noAnswerSince! <= now ? item.noAnswerSince! : (item.noAnswerSince = now);
+        item.noAnswerAt = now;
         if (now - since > policy.giveUpAfterMs) {
           item.state = "stuck";
           item.stuckReason = "unreachable";
@@ -260,6 +272,7 @@ function freshStart(item: OutboxItem): void {
   delete item.retryAt;
   delete item.failures;
   delete item.noAnswerSince;
+  delete item.noAnswerAt;
   delete item.timeouts;
   delete item.lastError;
   delete item.lastAttempt;
