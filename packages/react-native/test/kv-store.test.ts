@@ -199,6 +199,24 @@ describe("startNativeAutoFlush on reconnect", () => {
     expect(sends).toEqual(["sos-key-0001"]);
     flusher.stop();
   });
+
+  it("does nothing on a reconnect after stop(), even when the listener could not be removed", async () => {
+    vi.useFakeTimers();
+    const outbox = new Outbox<Payload>({ store: new KeyValueStore<Payload>(fromMmkv(fakeMmkv())), policy: { claimRenewMs: 0 }, send: async () => ({ type: "sent" }) });
+    const reconnected = vi.spyOn(outbox, "reconnected");
+    let connectivity!: (connected: boolean) => void;
+    const flusher = startNativeAutoFlush(outbox, {
+      onConnectivityChange: (cb) => {
+        connectivity = cb;
+        return () => undefined; // a subscription that keeps calling after unsubscribe
+      },
+    });
+    flusher.stop();
+    connectivity(false);
+    connectivity(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reconnected).not.toHaveBeenCalled();
+  });
 });
 
 describe("audit 11: a queue too large for Android's AsyncStorage", () => {

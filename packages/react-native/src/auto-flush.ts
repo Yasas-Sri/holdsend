@@ -41,6 +41,7 @@ export type NativeAutoFlusher = FlushScheduler;
 
 export function startNativeAutoFlush<P>(outbox: Outbox<P>, options: NativeAutoFlushOptions = {}): NativeAutoFlusher {
   let connected = true;
+  let stopped = false;
   const scheduler = createFlushScheduler({
     flush: () => outbox.flush(options.owner),
     isOnline: () => connected,
@@ -56,10 +57,11 @@ export function startNativeAutoFlush<P>(outbox: Outbox<P>, options: NativeAutoFl
         const cameBack = isConnected && !connected;
         connected = isConnected;
         // Backoff set while the network was down says nothing now: make those items due, then send.
-        if (cameBack) {
+        // A failed reconnected() (a store error) goes to onError; the flush still runs.
+        if (cameBack && !stopped) {
           void outbox
             .reconnected(options.owner)
-            .catch(() => undefined)
+            .catch((err: unknown) => options.onError?.(err))
             .then(() => scheduler.kick());
         }
       }),
@@ -71,6 +73,7 @@ export function startNativeAutoFlush<P>(outbox: Outbox<P>, options: NativeAutoFl
   return {
     kick: () => scheduler.kick(),
     stop() {
+      stopped = true;
       scheduler.stop();
       for (const unsubscribe of unsubscribes) {
         try {

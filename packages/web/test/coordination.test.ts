@@ -135,6 +135,8 @@ describe("startAutoFlush", () => {
     const outbox = new Outbox<{ text: string }>({
       store: new MemoryStore([
         { key: "sos-key-0001", kind: "emergency", payload: { text: "need help" }, writtenAt: Date.now(), state: "waiting", attempts: 0, touched: true, lastAttempt: "no_answer", noAnswerSince: Date.now() - 240_000, failures: 7, retryAt: Date.now() + 300_000 },
+        // The server said it was busy: its backoff holds (sendNow() would clear it too).
+        { key: "busy-key-0002", kind: "emergency", payload: { text: "server was busy" }, writtenAt: Date.now(), state: "waiting", attempts: 1, touched: true, lastAttempt: "server_busy", failures: 7, retryAt: Date.now() + 300_000 },
       ]),
       policy: { claimRenewMs: 0 },
       send: async (item) => {
@@ -149,6 +151,25 @@ describe("startAutoFlush", () => {
     target.dispatchEvent(new Event("online"));
     await vi.advanceTimersByTimeAsync(0);
     expect(sends).toEqual(["need help"]);
+    flusher.stop();
+  });
+
+  it("reports a failed reconnected() to onError and still sends what is due", async () => {
+    vi.useFakeTimers();
+    const send = vi.fn(async () => ({ type: "sent" as const }));
+    const outbox = new Outbox({ store: new MemoryStore(), send, policy: { claimRenewMs: 0 } });
+    await outbox.add("post.create", { text: "due now" });
+    const storeError = new Error("the store failed");
+    vi.spyOn(outbox, "reconnected").mockRejectedValue(storeError);
+    const errors: unknown[] = [];
+    const target = new EventTarget();
+    let online = false;
+    const flusher = startAutoFlush(outbox, { target, isOnline: () => online, lock: new SenderLock({ webLocks: null, leaseStorage: null }), onError: (err) => errors.push(err) });
+    online = true;
+    target.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(errors).toEqual([storeError]);
+    expect(send).toHaveBeenCalledTimes(1);
     flusher.stop();
   });
 

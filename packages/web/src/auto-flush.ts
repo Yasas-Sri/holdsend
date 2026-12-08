@@ -49,11 +49,14 @@ export function startAutoFlush<P>(outbox: Outbox<P>, options: AutoFlushOptions =
     ...(options.onError ? { onError: options.onError } : {}),
   });
 
+  let stopped = false;
   // Backoff set while the network was down says nothing now: make those items due, then send.
+  // A failed reconnected() (a store error) goes to onError; the flush still runs.
   const onOnline = () => {
+    if (stopped) return;
     void outbox
       .reconnected(options.owner)
-      .catch(() => undefined)
+      .catch((err: unknown) => options.onError?.(err))
       .then(() => scheduler.kick());
   };
   const onVisible = () => {
@@ -69,6 +72,7 @@ export function startAutoFlush<P>(outbox: Outbox<P>, options: AutoFlushOptions =
   return {
     kick: () => scheduler.kick(),
     stop() {
+      stopped = true;
       scheduler.stop();
       target.removeEventListener("online", onOnline);
       visibilityTarget.removeEventListener("visibilitychange", onVisible);
