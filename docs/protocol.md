@@ -126,4 +126,6 @@ One case has no value: a sender that died during the item's last allowed attempt
 
 `outbox.sendNow(owner)` is the person's "Send now": one pass over the same queue, with the same items and the same keys, without waiting for the backoff of earlier failures. Items that wait for a person (stuck, or needing confirmation) still need `retry()` or `approve()`.
 
+`outbox.reconnected(owner)` is for the moment the connection comes back: items whose attempts got no answer are due at once (their backoff was set while the network was down), and items the server answered keep theirs. It sends nothing itself; flush afterwards. The auto-flush helpers call it; call it yourself from your own scheduler or a service worker's `sync` event.
+
 Promise for 1.x: a 1.x release only adds optional fields to this format and never renames or removes one, so a queue saved by any 1.x version is read correctly by every later 1.x version. A change that needs a migration of saved queues waits for 2.0 and comes with that migration.

@@ -1,6 +1,6 @@
 # 0031: A pause is not silence
 
-Date: 2026-12-08. Status: proposed. Implemented together with issue #110 (pull request #116), or by the nightly run after 2026-12-10 if #116 stalls.
+Date: 2026-12-08. Status: accepted (2026-12-09). Implemented together with issue #110 in pull request #116 by its outside contributor; the cap was raised to the longest retry delay when that is longer, see the note at the end.
 
 ## Context
 
@@ -51,3 +51,7 @@ Core grows 53 bytes with both review fixes (5,303 to 5,356 of 5,376). #116 adds 
 - Tests that fail on today's code: the two-day pause; silence before and after a pause; and the existing hourly test still giving up. Plus: a dead sender's claim taken over (the count must not shift twice), a `noAnswerAt` with no `noAnswerSince` (must not go stuck), and one `EmergencyOutbox` test (a tap after a pause joins the waiting message).
 - Wording "counted while something tries to send" in the `giveUpAfterMs` and `"unreachable"` doc comments (types.ts) and in protocol.md's redirect note ("waits 24 hours"); a CHANGELOG line under behaviour changes; remove "not fixed yet" from the CHANGELOG and docs/final-audit.md.
 - A review by a separate agent before merge, as for every change to `settle` and `claim`.
+
+## Note on merge (2026-12-09)
+
+The review before merge found that with a short `giveUpAfterMs` (under 40 minutes with the default delays) the library's own backoff counted as a pause: an app with a 10 minute limit gave up after about 34 minutes instead of 14. The cap is now `max(giveUpAfterMs / 8, longest retry delay)`, which changes nothing for the default policy. A test pins it, and the orphan `noAnswerAt` test now saves the queue as JSON between claim and settle, as every store does, so it fails without the guard.

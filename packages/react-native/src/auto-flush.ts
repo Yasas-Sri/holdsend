@@ -61,7 +61,13 @@ export function startNativeAutoFlush<P>(outbox: Outbox<P>, options: NativeAutoFl
         if (cameBack && !stopped) {
           void outbox
             .reconnected(options.owner)
-            .catch((err: unknown) => options.onError?.(err))
+            .catch((err: unknown) => {
+              try {
+                options.onError?.(err);
+              } catch {
+                // An onError that throws must not stop the flush.
+              }
+            })
             .then(() => scheduler.kick());
         }
       }),

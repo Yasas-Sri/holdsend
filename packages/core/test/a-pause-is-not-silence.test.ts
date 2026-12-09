@@ -79,12 +79,29 @@ describe("a pause is not silence (decision 0031)", () => {
   });
 
   it("a noAnswerAt left without a noAnswerSince (after a rollback) does not make an item stuck", () => {
-    const items = waitingItem({ noAnswerAt: T0 - 2 * DAY });
+    let items = waitingItem({ noAnswerAt: T0 - 2 * DAY });
     claim(items, "sos-key-0001", "tok", T0, DEFAULT_POLICY);
+    // Every store saves as JSON between claim and settle: a NaN would come back as null.
+    items = JSON.parse(JSON.stringify(items)) as typeof items;
     settle(items, "sos-key-0001", "tok", NO_ANSWER, T0, DEFAULT_POLICY);
     expect(items[0]!.state).toBe("waiting");
     expect(items[0]!.noAnswerSince).toBe(T0);
     expect(JSON.parse(JSON.stringify(items[0]))).toEqual(items[0]); // no NaN to be saved as null
+  });
+
+  it("a short giveUpAfterMs: the library's own backoff is not a pause", () => {
+    const policy = { ...DEFAULT_POLICY, giveUpAfterMs: 10 * MIN };
+    let items = waitingItem();
+    let t = T0;
+    for (let i = 0; i < 4 && items[0]!.state === "waiting"; i++) {
+      claim(items, "sos-key-0001", `tok${i}`, t, policy);
+      settle(items, "sos-key-0001", `tok${i}`, NO_ANSWER, t, policy);
+      items = JSON.parse(JSON.stringify(items)) as typeof items;
+      t += 5 * MIN; // the longest default retry delay
+    }
+    // Silent since T0, tried every 5 minutes: gives up at the third retry (15 minutes), not later.
+    expect(items[0]!.state).toBe("stuck");
+    expect(items[0]!.stuckReason).toBe("unreachable");
   });
 
   it("emergency: a tap after a pause joins the waiting message instead of starting a second one", async () => {

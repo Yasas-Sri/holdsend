@@ -40,6 +40,8 @@ These do not change any type, so TypeScript will not point at them.
 - **`createWebStore` (`@holdsend/web`) keeps the IndexedDB store when the disk is full but items are waiting in it.** In 0.2 it fell back to an empty memory store and hid them, and called `onFallback`; now `onFallback` is not called in that case. Its `isDurable()` is false, the waiting items are shown and can be removed, and sending them or writing new ones fails until there is room; show that error to the person.
 - **`KeyValueStore` (`@holdsend/react-native`) refuses a settle that would grow the queue past a fifth over `maxBytes`** (1.8 MB by default) with `OutboxTooLargeError`, where 0.2 wrote it. Claims for sending are always written, so a full queue still drains; the refused attempt is taken over later with the same key. `lastError.message` is cut to 500 characters. Decision 0027.
 - **`pgPoolTransaction` (`@holdsend/server`) always runs at READ COMMITTED and rejects a `COMMIT` that rolled back.** If your database or role default is REPEATABLE READ or SERIALIZABLE, transactions through it no longer use that default. If your `create` catches a failed statement and carries on, the request now fails (the write was never saved, though 0.2 answered as if it was); rethrow the error, or wrap the optional statement in a savepoint (`SAVEPOINT` and `ROLLBACK TO SAVEPOINT`). Decision 0028.
+- **`giveUpAfterMs` counts only time when something tries to send.** Of a gap between two attempts with no answer, at most `giveUpAfterMs / 8` (3 hours by default) or the longest retry delay counts. An item that sat offline for days is no longer marked `"unreachable"` on its first failed try after reconnecting; a request that keeps failing while the app is open still gives up after about `giveUpAfterMs`, later when its tries are hours apart. [Decision 0031](decisions/0031-a-pause-is-not-silence.md).
+- **`startAutoFlush` and `startNativeAutoFlush` clear the backoff of items with no answer when the connection comes back**, so those items go at once instead of after up to five minutes. Items the server answered (busy, 429, 5xx) keep their backoff. A failed clear goes to `onError`. [Decision 0030](decisions/0030-reconnect-clears-no-answer-backoff.md).
 
 ### May change (old code keeps working)
 
@@ -49,6 +51,8 @@ These do not change any type, so TypeScript will not point at them.
 
 - `item.lastAttempt` says why an item that left the device has no confirmed outcome yet (`no_answer`, `server_busy`, `refused`). If you wrote your own `Store`, save and return it unchanged, like the other fields the library keeps ([stored item format](protocol.md#the-stored-item-format)).
 - `outbox.sendNow(owner)` for a "Send now" button.
+- `outbox.reconnected(owner)` makes items whose attempts got no answer due at once; call it when the connection comes back if you run your own scheduler or a service worker (the auto-flush helpers call it for you).
+- `item.noAnswerAt`, a bookkeeping field. If you wrote your own `Store`, save and return it unchanged.
 - `PoolLike` (`@holdsend/server`), `Unsubscribe` (`@holdsend/react-native`) and `AttemptReason` (`@holdsend/core`, the type of `item.lastAttempt`) are exported, so you can name them.
 
 Saved queues need no migration: 0.3 reads items stored by 0.2.

@@ -113,9 +113,10 @@ export function claim<P>(
   // Taking over a claim nobody renewed: its sender died mid-send, with no answer.
   if (item.state === "sending") item.lastAttempt = "no_answer";
   // A pause is not silence (decision 0031): of a gap since the last attempt
-  // with no answer (offline, app closed), at most giveUpAfterMs / 8 counts.
+  // with no answer (offline, app closed), at most giveUpAfterMs / 8 counts,
+  // or the longest retry delay if that is longer (a short giveUpAfterMs).
   // Both stamps move, so a takeover of a dead sender's claim cannot shift twice.
-  const idle = now - item.noAnswerAt! - policy.giveUpAfterMs / 8;
+  const idle = now - item.noAnswerAt! - Math.max(policy.giveUpAfterMs / 8, ...policy.retryDelaysMs);
   if (idle > 0 && item.noAnswerSince! >= 0) {
     item.noAnswerSince! += idle;
     item.noAnswerAt! += idle;

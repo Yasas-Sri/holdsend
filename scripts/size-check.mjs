@@ -6,7 +6,7 @@ import { build } from "esbuild";
 import { gzipSync } from "node:zlib";
 
 const BUDGETS = [
-  // 5.25 KB since decision 0014 (the reason of the last attempt, sendNow).
+  // 5,400 bytes since decision 0030 (reconnected() and decision 0031); 5,376 since 0014.
   { name: "@holdsend/core", entry: "packages/core/dist/index.js", gzipBytes: 5400 },
   // The emergency subpath, with the parts of core it imports bundled in.
   { name: "@holdsend/core/emergency", entry: "packages/core/dist/emergency.js", gzipBytes: 6 * 1024 },

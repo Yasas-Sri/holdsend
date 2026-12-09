@@ -56,7 +56,13 @@ export function startAutoFlush<P>(outbox: Outbox<P>, options: AutoFlushOptions =
     if (stopped) return;
     void outbox
       .reconnected(options.owner)
-      .catch((err: unknown) => options.onError?.(err))
+      .catch((err: unknown) => {
+        try {
+          options.onError?.(err);
+        } catch {
+          // An onError that throws must not stop the flush.
+        }
+      })
       .then(() => scheduler.kick());
   };
   const onVisible = () => {
