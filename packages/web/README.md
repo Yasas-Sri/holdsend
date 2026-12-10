@@ -55,6 +55,19 @@ Only Chromium browsers implement Background Sync. Safari (including every browse
 
 In the service worker, `onBackgroundSync(event, flush)` rejects when the flush left items waiting (including when the device went offline partway through), so the browser wakes the worker again later instead of treating the sync as done. The browser only does this a few times (Chrome: about three, with growing gaps; `event.lastChance` is true on the last one) and then drops the sync. So register again with `requestBackgroundSync()` whenever the app opens or comes back online with items still waiting, and do not tell the person a message will go "in the background" once the last chance has passed. The worker has no session of its own: when the person signs in, keep their owner id (and whatever your `send` needs to authenticate) in IndexedDB for the worker to read.
 
+The browser fires the sync when the connection returns, but the worker's flush still waits out the backoff of items whose attempts got no answer (up to five minutes), and a flush that sends nothing uses up one of the browser's few retries. Call `outbox.reconnected(owner)` first, as `startAutoFlush` does on `online`:
+
+```ts
+self.addEventListener("sync", (event) =>
+  onBackgroundSync(event, async () => {
+    const owner = await readSignedInOwner();
+    await outbox.reconnected(owner).catch(() => undefined); // a store error must not stop the flush
+    return outbox.flush(owner);
+  }));
+```
+
+Items the server answered (busy, 429, 5xx) keep their backoff, and the same key is used, so nothing can be sent twice. A sync also fires at once when you register it while online, so register on open and on `online` as above, not after every flush that leaves items waiting: each registration would then retry those items without their backoff. Registering on open or on `online` adds no extra attempts, since `startAutoFlush` already clears the same backoff on `online`.
+
 ## Licence
 
 Apache-2.0

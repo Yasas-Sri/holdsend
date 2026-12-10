@@ -99,7 +99,14 @@ function workRemains(result: unknown): boolean {
  *   // The worker has no session of its own: keep the signed-in owner in
  *   // IndexedDB when the person signs in, and read it here.
  *   self.addEventListener("sync", (event) =>
- *     onBackgroundSync(event, async () => outbox.flush(await readSignedInOwner())));
+ *     onBackgroundSync(event, async () => {
+ *       const owner = await readSignedInOwner();
+ *       // The browser fires a sync when the connection returns: items whose
+ *       // attempts got no answer are due again (decision 0032). A store error
+ *       // here must not stop the flush.
+ *       await outbox.reconnected(owner).catch(() => undefined);
+ *       return outbox.flush(owner);
+ *     }));
  *
  * `flush` may also return a SenderLock run (`lock.run(() => outbox.flush(owner))`);
  * a run that did not get the lock counts as work remaining.

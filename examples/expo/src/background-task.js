@@ -23,7 +23,11 @@ if (Platform.OS === "android") {
   TaskManager.defineTask(SEND_TASK, async () => {
     if (SETUP_PROBLEM) return BackgroundTask.BackgroundTaskResult.Success; // no server address: nothing to send to
     try {
-      const result = await runBackgroundFlush(outbox, { owner: await demoUser(), budgetMs: 20_000 });
+      const owner = await demoUser();
+      // Android runs this only with a connection: a note the open app tried just
+      // before going to the background should not wait out its backoff here.
+      await outbox.reconnected(owner).catch(() => undefined);
+      const result = await runBackgroundFlush(outbox, { owner, budgetMs: 20_000 });
       // expo-background-task ignores this value (version 58): the next run is
       // scheduled the same way, so `retryLater` cannot bring it sooner.
       return result.outcome === "failed" ? BackgroundTask.BackgroundTaskResult.Failed : BackgroundTask.BackgroundTaskResult.Success;

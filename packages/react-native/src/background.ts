@@ -6,7 +6,10 @@
  * this and maps the answer to what the library expects:
  *
  *   TaskManager.defineTask(TASK, async () => {
- *     const result = await runBackgroundFlush(outbox, { owner: await loadOwner() });
+ *     const owner = await loadOwner();
+ *     // Items whose last attempt got no answer are due again (decision 0032).
+ *     await outbox.reconnected(owner).catch(() => undefined);
+ *     const result = await runBackgroundFlush(outbox, { owner });
  *     return result.outcome === "failed" ? BackgroundTask.BackgroundTaskResult.Failed : BackgroundTask.BackgroundTaskResult.Success;
  *   });
  *

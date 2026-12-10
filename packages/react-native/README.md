@@ -57,12 +57,24 @@ iOS gives apps no reliable way to run when the connection returns. On iOS, what 
 
 ```ts
 TaskManager.defineTask(TASK, async () => {
-  const result = await runBackgroundFlush(outbox, { owner: await loadOwner() });
+  const owner = await loadOwner();
+  await outbox.reconnected(owner).catch(() => undefined); // see below
+  const result = await runBackgroundFlush(outbox, { owner });
   return result.outcome === "failed" ? BackgroundTask.BackgroundTaskResult.Failed : BackgroundTask.BackgroundTaskResult.Success;
 });
 ```
 
 `retryLater` says whether an earlier run would help. Use it only if your library can act on it: `expo-background-task` (checked in its Android source, version 58) ignores the task's return value and schedules the next run the same way, and only runs with a connection. If your outbox has an `isOnline` check that says offline (at the start or partway through) while items could be sent, the result is `waiting` with `retryLater: true`. The [Expo example](../../examples/expo) registers such a task on Android.
+
+`runBackgroundFlush` does not call `outbox.reconnected(owner)`; call it yourself first. Android runs the task 15 minutes or more after its last run, but an attempt the open app made just before it went to the background may have set a backoff of up to five minutes, and the task would then skip that item. `expo-background-task` only runs with a connection, so clearing that backoff is right there:
+
+```ts
+const owner = await loadOwner();
+await outbox.reconnected(owner).catch(() => undefined); // a store error must not stop the flush
+const result = await runBackgroundFlush(outbox, { owner });
+```
+
+Items the server answered keep their backoff, and the same key is used, so nothing is sent twice (decision 0032).
 
 Limits to tell people about: the system decides if and when the task runs (usually 15 minutes or more apart, less on a low battery), and it may stop the task early. If it stops one mid-send, nothing is lost or sent twice: the item's claim goes stale and the next flush sends it again with the same key. Unit tests use a fake outbox. CI also runs the [Expo example](../../examples/expo) on an Android 14 emulator: a note waits while the server is unreachable, the app's process is killed, the job is forced, and the note is published once by a process started with no screen. That shows the task sends what is waiting when it runs; it does not show how often Android runs it, and it has not run on a real Android phone yet. With `expo-background-task` and R8 (on by default in Expo's template), check a release build: the example needed a keep rule for WorkManager's database, see its `plugins/keep-work-database.js`. Do not promise "sent while the app is closed" in your own screens.
 
