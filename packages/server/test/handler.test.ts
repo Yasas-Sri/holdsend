@@ -5,6 +5,7 @@ import {
   PostgresIdempotencyStore,
   canonicalJson,
   handleIdempotent,
+  onMemoryCommit,
   hashRequest,
   postgresSchema,
   parseIdempotencyKey,
@@ -128,6 +129,25 @@ describe("handleIdempotent", () => {
     expect((await handle({}, { text: "a" })).outcome).toBe("unkeyed");
     expect(created).toHaveLength(2);
     expect(await handle({}, { text: "a" }, { requireKey: true })).toMatchObject({ status: 400, body: { code: "key_required" } });
+  });
+
+  it("rolls back a non-2xx result with or without a key", async () => {
+    for (const headers of [{ "Idempotency-Key": "item-key-0001" }, {}]) {
+      const { handle } = memorySetup();
+      const saved: number[] = [];
+      const answer = (status: number) =>
+        handle(headers, { text: "a" }, {
+          create: async (tx) => {
+            onMemoryCommit(tx, () => saved.push(status));
+            return { status, body: { status } };
+          },
+        });
+      expect(await answer(422)).toMatchObject({ status: 422, body: { status: 422 } });
+      expect(await answer(500)).toMatchObject({ status: 500, body: { status: 500 } });
+      expect(saved).toEqual([]);
+      expect(await answer(201)).toMatchObject({ status: 201 });
+      expect(saved).toEqual([201]);
+    }
   });
 
   it("rejects a malformed key without touching the store", async () => {

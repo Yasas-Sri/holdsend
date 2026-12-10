@@ -160,7 +160,18 @@ export async function handleIdempotent<Tx>(options: HandleOptions<Tx>): Promise<
 
   if (keyRead.key === null) {
     if (options.requireKey) return errorAnswer(400, "key_required", "This endpoint requires an Idempotency-Key header.", "key_required");
-    const result = await options.store.transaction((tx) => options.create(tx, { writtenAt: null, key: null }));
+    let result: CreateResult;
+    try {
+      result = await options.store.transaction(async (tx) => {
+        const created = await options.create(tx, { writtenAt: null, key: null });
+        if (!isSuccess(created.status)) throw new NotStored(created);
+        return created;
+      });
+    } catch (err) {
+      // A non-2xx result is rolled back here too.
+      if (!(err instanceof NotStored)) throw err;
+      result = err.result;
+    }
     return { status: result.status, body: result.body, headers: { ...result.headers }, outcome: "unkeyed" };
   }
 
