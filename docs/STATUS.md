@@ -2,7 +2,7 @@
 
 The project's working memory. Every work session reads this first and updates it last.
 
-Last updated: 2026-12-11 (#128 merged through #129: unkeyed requests roll back a non-2xx result, issue #122 closed)
+Last updated: 2026-12-12 (issue #131 triaged: confirmed, waiting for the reporter's pull request)
 
 ## Done
 
@@ -78,6 +78,8 @@ Last updated: 2026-12-11 (#128 merged through #129: unkeyed requests roll back a
 - CI browser job (2026-11-11): Chromium is installed from Playwright's download first; its Ubuntu system packages are tried twice and the tests decide if they were needed (two runs had failed on unreachable mirrors before any test ran).
 
 ## In progress
+
+- Issue [#131](https://github.com/zyakuhq/holdsend/issues/131) (2026-12-12, outside report): in `createFlushScheduler`, a pass whose flush throws calls `onError` and then `later()`; an `onError` that throws skips `later()`, so no retry is scheduled and `void pass()` rejects unhandled. Reproduced on `main` with fake timers: one flush in five seconds instead of five, and one unhandled rejection. The reporter said on the issue they will open a pull request, so it is left to them for now. Measured for the review: their fix (`later()` before `onError`) brings the core to 5,399 of 5,400 bytes and fixes the retry; the app's error still surfaces as an unhandled rejection, which is reasonable (it is the app's own error, not swallowed). Wrapping `onError` in `try`/`catch` instead is 5,401 bytes, over budget. When the pull request comes: check it has a test that fails on the old code, add a changelog line, review by a separate agent, then carry it as with #116 and #128. If no pull request by 2026-12-15, fix it here with the reporter credited.
 
 - Phase 3, low-end devices (unreleased, 2026-11-10): measured `KeyValueStore` on long queues. Writes per item are steady at three but each write rewrites the whole queue, so data written grows with the square of the queue (1,000 small items wrote about 900 MB). Written up in [low-end.md](low-end.md) with advice (keep queues short, no files in payloads); a test pins writes per item. Not measured on a real phone. A per-item store is not built; no one needs it yet.
 
