@@ -104,8 +104,9 @@ export function createFlushScheduler(options: SchedulerOptions): FlushScheduler 
         if (report.nextCheckInMs !== undefined) at(report.nextCheckInMs);
       }
     } catch (err) {
-      options.onError?.(err);
+      // Schedule the retry first: an onError that throws must not stop it.
       later();
+      options.onError?.(err);
     } finally {
       running = false;
       if (again && !stopped) {

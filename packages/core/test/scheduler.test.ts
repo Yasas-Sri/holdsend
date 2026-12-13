@@ -30,6 +30,32 @@ describe("createFlushScheduler", () => {
     s.stop();
   });
 
+  it("keeps retrying a failed pass when onError throws", async () => {
+    vi.useFakeTimers();
+    // The error onError throws is the app's own and still surfaces as an unhandled rejection.
+    const onUnhandled = () => undefined;
+    process.on("unhandledRejection", onUnhandled);
+    let calls = 0;
+    const s = createFlushScheduler({
+      flush: async () => {
+        calls += 1;
+        throw new Error("store down");
+      },
+      onError: () => {
+        throw new Error("logger broken");
+      },
+      backoffMs: [1000],
+    });
+    try {
+      s.kick();
+      await vi.advanceTimersByTimeAsync(4500);
+      expect(calls).toBe(5);
+    } finally {
+      s.stop();
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
   it("folds kicks during a pass into exactly one more pass", async () => {
     let release!: () => void;
     let passes = 0;
